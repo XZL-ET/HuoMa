@@ -6,10 +6,15 @@ import com.bookstore.qrcode.repository.QrAccessLogRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
 import com.bookstore.qrcode.repository.SchoolCategoryRepository;
 import com.bookstore.qrcode.repository.SchoolRepository;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -18,7 +23,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -210,5 +218,87 @@ public class AdminSchoolController {
             ra.addFlashAttribute("error", "导入失败: " + e.getMessage());
         }
         return "redirect:/admin/schools";
+    }
+
+    /** 导出当前筛选条件下的未删除学校为 Excel（流式写入，不查访问日志）。 */
+    @GetMapping("/export")
+    public void export(@RequestParam(required = false) String keyword,
+                       @RequestParam(required = false) String city,
+                       @RequestParam(required = false) String district,
+                       @RequestParam(required = false) Long categoryId,
+                       HttpServletResponse response) throws Exception {
+        String keywordParam = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
+        String cityParam = (city != null && !city.isBlank()) ? city.trim() : null;
+        String districtParam = (district != null && !district.isBlank()) ? district.trim() : null;
+
+        String operator = SecurityContextHolder.getContext().getAuthentication() != null
+                ? SecurityContextHolder.getContext().getAuthentication().getName() : "anonymous";
+        log.info("导出学校列表: operator={}, keyword={}, city={}, district={}, categoryId={}",
+                operator, keywordParam, cityParam, districtParam, categoryId);
+
+        List<School> schools = schoolRepository.search(keywordParam, cityParam, districtParam, categoryId,
+                Pageable.unpaged()).getContent();
+        Map<Long, String> categoryMap = new HashMap<>();
+        for (SchoolCategory cat : categoryRepo.findAllByOrderBySortOrderAscName()) {
+            categoryMap.put(cat.getId(), cat.getName());
+        }
+
+        String filename = "学校数据_"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".xlsx";
+        String encoded = URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20");
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encoded);
+
+        try {
+            SXSSFWorkbook wb = new SXSSFWorkbook(200);
+            try {
+                Sheet sheet = wb.createSheet("学校数据");
+                CellStyle headerStyle = wb.createCellStyle();
+                Font headerFont = wb.createFont();
+                headerFont.setBold(true);
+                headerStyle.setFont(headerFont);
+                headerStyle.setFillForegroundColor(IndexedColors.PALE_BLUE.getIndex());
+                headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+                headerStyle.setAlignment(HorizontalAlignment.CENTER);
+
+                String[] headers = {"序号", "学校ID", "学校名称", "市州", "区县", "分类", "有活码"};
+                Row header = sheet.createRow(0);
+                for (int i = 0; i < headers.length; i++) {
+                    Cell cell = header.createCell(i);
+                    cell.setCellValue(headers[i]);
+                    cell.setCellStyle(headerStyle);
+                }
+
+                int rowIdx = 1;
+                for (School s : schools) {
+                    Row row = sheet.createRow(rowIdx);
+                    row.createCell(0).setCellValue(rowIdx);
+                    row.createCell(1).setCellValue(s.getSchoolId());
+                    row.createCell(2).setCellValue(s.getSchoolName());
+                    row.createCell(3).setCellValue(s.getRegionCity());
+                    row.createCell(4).setCellValue(s.getRegionDistrict());
+                    row.createCell(5).setCellValue(s.getCategoryId() == null
+                            ? "未分类" : categoryMap.getOrDefault(s.getCategoryId(), "未分类"));
+                    row.createCell(6).setCellValue(Boolean.TRUE.equals(s.getHasQrcode()) ? "是" : "否");
+                    rowIdx++;
+                }
+
+                sheet.createFreezePane(0, 1);
+                int[] widths = {6, 20, 34, 12, 14, 14, 8};
+                for (int i = 0; i < widths.length; i++) {
+                    sheet.setColumnWidth(i, widths[i] * 256);
+                }
+
+                wb.write(response.getOutputStream());
+                log.info("导出完成: {} 所学校已写入 {}", schools.size(), filename);
+            } finally {
+                wb.dispose();
+                wb.close();
+            }
+        } catch (Exception e) {
+            response.reset();
+            response.setContentType("text/plain; charset=UTF-8");
+            throw e;
+        }
     }
 }
