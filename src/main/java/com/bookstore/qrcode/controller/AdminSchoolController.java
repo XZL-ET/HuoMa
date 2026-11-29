@@ -296,8 +296,10 @@ public class AdminSchoolController {
                 wb.close();
             }
         } catch (Exception e) {
-            response.reset();
-            response.setContentType("text/plain; charset=UTF-8");
+            if (!response.isCommitted()) {
+                response.reset();
+                response.setContentType("text/plain; charset=UTF-8");
+            }
             throw e;
         }
     }

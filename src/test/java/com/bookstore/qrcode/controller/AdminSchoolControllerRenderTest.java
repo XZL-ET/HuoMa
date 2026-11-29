@@ -68,10 +68,17 @@ class AdminSchoolControllerRenderTest {
         when(categoryRepo.findAllByOrderBySortOrderAscName()).thenReturn(Collections.emptyList());
         when(schoolRepository.findDistinctCities()).thenReturn(Collections.emptyList());
 
-        mockMvc.perform(get("/admin/schools").param("city", "临夏州"))
+        mockMvc.perform(get("/admin/schools")
+                        .param("keyword", "一中")
+                        .param("city", "临夏州")
+                        .param("district", "东乡县")
+                        .param("categoryId", "2"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("/admin/schools/export")))
-                .andExpect(content().string(containsString("city=")));
+                .andExpect(content().string(containsString("keyword=%E4%B8%80%E4%B8%AD")))
+                .andExpect(content().string(containsString("city=%E4%B8%B4%E5%A4%8F%E5%B7%9E")))
+                .andExpect(content().string(containsString("district=%E4%B8%9C%E4%B9%A1%E5%8E%BF")))
+                .andExpect(content().string(containsString("categoryId=2")));
     }
 
     @Test

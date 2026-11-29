@@ -19,12 +19,20 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,12 +65,17 @@ class AdminSchoolExportTest {
 
         assertThat(response.getContentType())
                 .isEqualTo("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        assertThat(response.getHeader("Content-Disposition"))
-                .contains("attachment").contains("filename*=UTF-8''").contains(".xlsx");
+        String disposition = response.getHeader("Content-Disposition");
+        assertThat(disposition).contains("attachment").contains("filename*=UTF-8''").contains(".xlsx");
+        String encodedName = disposition.substring(disposition.indexOf("UTF-8''") + "UTF-8''".length());
+        assertThat(URLDecoder.decode(encodedName, StandardCharsets.UTF_8))
+                .startsWith("学校数据_").endsWith(".xlsx");
+        verify(qrAccessLogRepository, never()).findSchoolAccessStats();
 
         try (XSSFWorkbook wb = new XSSFWorkbook(
                 new ByteArrayInputStream(response.getContentAsByteArray()))) {
             Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getLastRowNum()).isEqualTo(1);
             assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).isEqualTo("序号");
             assertThat(sheet.getRow(0).getCell(1).getStringCellValue()).isEqualTo("学校ID");
             assertThat(sheet.getRow(0).getCell(6).getStringCellValue()).isEqualTo("有活码");
@@ -132,6 +145,50 @@ class AdminSchoolExportTest {
                 new ByteArrayInputStream(response.getContentAsByteArray()))) {
             Sheet sheet = wb.getSheetAt(0);
             assertThat(sheet.getRow(1).getCell(5).getStringCellValue()).isEqualTo("未分类");
+        }
+    }
+
+    @Test
+    @DisplayName("响应已提交后写失败：抛原始异常，不被 reset 掩盖")
+    void writeFailureAfterCommitPropagatesOriginalException() {
+        when(schoolRepository.search(any(), any(), any(), any(), any())).thenReturn(Page.empty());
+        when(categoryRepo.findAllByOrderBySortOrderAscName()).thenReturn(Collections.emptyList());
+
+        assertThatThrownBy(() -> controller.export(null, null, null, null,
+                new CommittedFailingResponse()))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("client aborted");
+    }
+
+    /** 模拟真实容器：已提交后 reset() 抛 IllegalStateException，输出流写失败。 */
+    private static class CommittedFailingResponse extends MockHttpServletResponse {
+        @Override
+        public boolean isCommitted() {
+            return true;
+        }
+
+        @Override
+        public void reset() {
+            throw new IllegalStateException("Cannot call reset() after the response has been committed");
+        }
+
+        @Override
+        public ServletOutputStream getOutputStream() {
+            return new ServletOutputStream() {
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setWriteListener(WriteListener writeListener) {
+                }
+
+                @Override
+                public void write(int b) throws IOException {
+                    throw new IOException("client aborted");
+                }
+            };
         }
     }
 }
