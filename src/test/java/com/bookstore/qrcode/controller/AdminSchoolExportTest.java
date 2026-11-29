@@ -116,4 +116,22 @@ class AdminSchoolExportTest {
             assertThat(sheet.getRow(1).getCell(6).getStringCellValue()).isEqualTo("否");
         }
     }
+
+    @Test
+    @DisplayName("分类ID指向不存在的分类时显示未分类")
+    void orphanCategoryIdFallsBackToUncategorized() throws Exception {
+        when(schoolRepository.search(any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(school("SCH003", "孤儿分类校", 999L, false))));
+        when(categoryRepo.findAllByOrderBySortOrderAscName())
+                .thenReturn(Collections.emptyList());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.export(null, null, null, null, response);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(
+                new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getRow(1).getCell(5).getStringCellValue()).isEqualTo("未分类");
+        }
+    }
 }
