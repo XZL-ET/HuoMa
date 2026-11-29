@@ -64,6 +64,10 @@
                     <a href="/admin/schools" class="btn btn-sm btn-outline-secondary">
                         🔄 重置
                     </a>
+                    <a th:href="@{/admin/schools/export(keyword=${keyword},city=${city},district=${district},categoryId=${categoryId})}"
+                       class="btn btn-sm btn-outline-success ms-1">
+                        📥 导出 Excel
+                    </a>
                 </div>
             </form>
             <div class="col-auto align-self-end ms-auto">

@@ -58,4 +58,34 @@ class AdminSchoolControllerRenderTest {
                 .andExpect(content().string(containsString("action=\"/admin/schools/save\"")))
                 .andExpect(content().string(not(containsString("/admin/district-managers/"))));
     }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("学校列表页含导出 Excel 链接，并携带当前筛选值")
+    void schoolsPageHasExportLink() throws Exception {
+        when(schoolRepository.search(any(), any(), any(), any(), any())).thenReturn(Page.<School>empty());
+        when(qrAccessLogRepository.findSchoolAccessStats()).thenReturn(Collections.emptyList());
+        when(categoryRepo.findAllByOrderBySortOrderAscName()).thenReturn(Collections.emptyList());
+        when(schoolRepository.findDistinctCities()).thenReturn(Collections.emptyList());
+
+        mockMvc.perform(get("/admin/schools").param("city", "临夏州"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/admin/schools/export")))
+                .andExpect(content().string(containsString("city=")));
+    }
+
+    @Test
+    @DisplayName("未登录访问导出接口被重定向到登录页")
+    void exportRequiresLogin() throws Exception {
+        mockMvc.perform(get("/admin/schools/export"))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    @DisplayName("非 ADMIN 访问导出接口返回 403")
+    void exportRequiresAdminRole() throws Exception {
+        mockMvc.perform(get("/admin/schools/export"))
+                .andExpect(status().isForbidden());
+    }
 }
