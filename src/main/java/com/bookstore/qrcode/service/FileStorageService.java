@@ -2,6 +2,7 @@ package com.bookstore.qrcode.service;
 
 import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
+import com.aliyun.oss.model.OSSObject;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -44,6 +45,11 @@ public class FileStorageService {
     private String cardPicDir;
     @Value("${upload.grade-cover-dir:./data/uploads/grade-covers}")
     private String gradeCoverDir;
+    @Value("${upload.mp-covers-dir:./data/uploads/mp-covers}")
+    private String mpCoverDir;
+
+    /** 存储结果：访问 URL 与存储键（{@code dirKey + "/" + filename}）。 */
+    public record StoredImage(String url, String key) {}
 
     public boolean ossEnabled() {
         return hasText(ossEndpoint) && hasText(ossAccessKeyId)
@@ -53,9 +59,18 @@ public class FileStorageService {
     /**
      * 存储图片，返回访问 URL（OSS 绝对 URL 或本地相对路径）。空文件返回 null。
      *
-     * @param dirKey 逻辑目录：{@code "card-pics"} 或 {@code "grade-covers"}
+     * @param dirKey 逻辑目录：{@code "card-pics"} / {@code "grade-covers"} / {@code "mp-covers"}
      */
     public String store(MultipartFile file, String dirKey) {
+        StoredImage stored = storeWithKey(file, dirKey);
+        return stored == null ? null : stored.url();
+    }
+
+    /**
+     * 存储图片，返回访问 URL 与存储键 {@code dirKey + "/" + filename}。空文件返回 null。
+     * 存储键可用于后续 {@link #readBytesByKey}/{@link #deleteByKey}，无需解析 URL。
+     */
+    public StoredImage storeWithKey(MultipartFile file, String dirKey) {
         if (file == null || file.isEmpty()) return null;
         try {
             String ext = extractExt(file.getOriginalFilename());
@@ -63,13 +78,55 @@ public class FileStorageService {
                 throw new RuntimeException("不支持的图片格式: " + ext);
             }
             String filename = UUID.randomUUID().toString().substring(0, 8) + "." + ext;
-            return ossEnabled() ? storeToOss(file, dirKey, filename)
-                                : storeToLocal(file, dirKey, filename);
+            String objectKey = dirKey + "/" + filename;
+            if (ossEnabled()) {
+                storeToOss(file, objectKey);
+                String url = publicBaseUrl() + "/" + objectKey;
+                log.info("图片已上传 OSS: {}", url);
+                return new StoredImage(url, objectKey);
+            }
+            String url = storeToLocal(file, dirKey, filename);
+            return new StoredImage(url, objectKey);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             log.error("图片上传失败", e);
             throw new RuntimeException("图片上传失败: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 按存储键读取字节。键为空或文件不存在返回 {@code null}，读取失败也返回 {@code null}。
+     */
+    public byte[] readBytesByKey(String key) {
+        if (!hasText(key)) return null;
+        try {
+            if (ossEnabled()) {
+                return readFromOss(key);
+            }
+            Path path = resolveLocalPath(key);
+            if (path == null || !Files.exists(path)) return null;
+            return Files.readAllBytes(path);
+        } catch (Exception e) {
+            log.warn("读取图片文件失败: {}", key, e);
+            return null;
+        }
+    }
+
+    /**
+     * 按存储键删除。失败仅告警不抛，与 {@link #delete(String)} 语义一致。
+     */
+    public void deleteByKey(String key) {
+        if (!hasText(key)) return;
+        try {
+            if (ossEnabled()) {
+                deleteOssObject(key);
+            } else {
+                Path path = resolveLocalPath(key);
+                if (path != null) Files.deleteIfExists(path);
+            }
+        } catch (Exception e) {
+            log.warn("删除图片文件失败: {}", key, e);
         }
     }
 
@@ -96,21 +153,34 @@ public class FileStorageService {
         return "https://" + ossBucket + "." + ossEndpoint;
     }
 
-    private String storeToOss(MultipartFile file, String dirKey, String filename) throws Exception {
-        String objectKey = dirKey + "/" + filename;
+    private void storeToOss(MultipartFile file, String objectKey) throws Exception {
         OSS oss = buildClient();
         try (InputStream in = file.getInputStream()) {
             oss.putObject(ossBucket, objectKey, in);
         } finally {
             oss.shutdown();
         }
-        String url = publicBaseUrl() + "/" + objectKey;
-        log.info("图片已上传 OSS: {}", url);
-        return url;
+    }
+
+    private byte[] readFromOss(String objectKey) throws Exception {
+        OSS oss = buildClient();
+        try {
+            OSSObject obj = oss.getObject(ossBucket, objectKey);
+            if (obj == null) return null;
+            try (InputStream in = obj.getObjectContent()) {
+                return in.readAllBytes();
+            }
+        } finally {
+            oss.shutdown();
+        }
     }
 
     private void deleteFromOss(String url) throws Exception {
         String objectKey = new URI(url).getPath().replaceFirst("^/", "");
+        deleteOssObject(objectKey);
+    }
+
+    private void deleteOssObject(String objectKey) throws Exception {
         OSS oss = buildClient();
         try {
             oss.deleteObject(ossBucket, objectKey);
@@ -126,7 +196,23 @@ public class FileStorageService {
     // ==================== 本地 fallback ====================
 
     private String localDir(String dirKey) {
-        return "card-pics".equals(dirKey) ? cardPicDir : gradeCoverDir;
+        if ("card-pics".equals(dirKey)) return cardPicDir;
+        if ("mp-covers".equals(dirKey)) return mpCoverDir;
+        return gradeCoverDir;
+    }
+
+    /**
+     * 将存储键 {@code dirKey/filename} 解析为本地文件路径，非法键（缺目录段、含嵌套、越权）返回 {@code null}。
+     */
+    private Path resolveLocalPath(String key) {
+        int idx = key.indexOf('/');
+        if (idx <= 0 || idx == key.length() - 1) return null;
+        String dirKey = key.substring(0, idx);
+        String filename = key.substring(idx + 1);
+        if (filename.contains("/")) return null;
+        Path dir = Path.of(localDir(dirKey)).toAbsolutePath().normalize();
+        Path resolved = dir.resolve(filename).normalize();
+        return resolved.startsWith(dir) ? resolved : null;
     }
 
     private String storeToLocal(MultipartFile file, String dirKey, String filename) throws Exception {
