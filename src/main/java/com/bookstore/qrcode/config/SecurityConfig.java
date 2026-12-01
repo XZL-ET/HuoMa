@@ -76,6 +76,8 @@ public class SecurityConfig {
                         .requestMatchers("/transfers/**").hasRole("ADMIN")
                         // 区县负责人配置：仅 admin 可访问
                         .requestMatchers("/admin/district-managers/**").hasRole("ADMIN")
+                        // 地区欢迎语配置：仅 admin 可访问
+                        .requestMatchers("/admin/region-welcome/**").hasRole("ADMIN")
                         // 学校自助查询：公开页面（由 SchoolRateLimitFilter 提供频控）
                         .requestMatchers("/s/**").permitAll()
                         // 学校管理后台：仅 admin 可访问

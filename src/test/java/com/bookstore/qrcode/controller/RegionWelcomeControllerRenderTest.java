@@ -215,4 +215,12 @@ class RegionWelcomeControllerRenderTest {
 
         verify(service).update(eq(7L), any());
     }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    @DisplayName("非 admin 用户访问列表被拒绝")
+    void nonAdminCannotAccess() throws Exception {
+        mockMvc.perform(get("/admin/region-welcome"))
+            .andExpect(status().isForbidden());
+    }
 }
