@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="zh-CN"
+      th:replace="~{layout :: layout(title='地区欢迎语配置', content=~{::#content})}">
+<body>
+<div id="content">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0">📍 地区欢迎语配置</h4>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addModal">
+            ➕ 新增配置
+        </button>
+    </div>
+
+    <!-- 顶部说明卡片 -->
+    <div class="alert alert-info border-0 shadow-sm">
+        <div class="fw-semibold mb-1">💡 使用说明</div>
+        <ul class="mb-0 small">
+            <li>仅对<b>通过活码扫码添加</b>的新客户生效，已在通讯录的客户不受影响。</li>
+            <li>停用或删除配置<b>只影响之后的新客户</b>，不会改动已发出的欢迎语。</li>
+            <li>封面素材过期后，发送时会<b>自动停发小程序卡</b>（欢迎语文字仍按配置覆盖），可在列表点「重新上传封面」补传。</li>
+        </ul>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>城市</th>
+                        <th>区县</th>
+                        <th>启用</th>
+                        <th>欢迎语摘要</th>
+                        <th>小程序标题 / 页面</th>
+                        <th>封面</th>
+                        <th>素材状态</th>
+                        <th>更新时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="row : ${configs}">
+                        <td th:text="${row.config.regionCity}"></td>
+                        <td th:text="${row.config.regionDistrict}"></td>
+                        <td>
+                            <span class="badge"
+                                  th:classappend="${row.config.enabled ? 'bg-success' : 'bg-secondary'}"
+                                  th:text="${row.config.enabled ? '启用' : '停用'}"></span>
+                        </td>
+                        <td>
+                            <span th:text="${row.config.welcomeText != null ? #strings.abbreviate(row.config.welcomeText, 30) : '—'}"></span>
+                        </td>
+                        <td>
+                            <div th:if="${row.config.mpTitle != null}" th:text="${row.config.mpTitle}"></div>
+                            <small class="text-muted" th:if="${row.config.mpPage != null}" th:text="${row.config.mpPage}"></small>
+                            <span th:if="${row.config.mpTitle == null and row.config.mpPage == null}" class="text-muted">—</span>
+                        </td>
+                        <td>
+                            <img th:if="${row.config.mpCoverUrl != null}" th:src="${row.config.mpCoverUrl}"
+                                 style="height:40px" class="rounded border" alt="封面">
+                            <span th:if="${row.config.mpCoverUrl == null}" class="text-muted">—</span>
+                        </td>
+                        <td>
+                            <span class="badge" th:classappend="${row.status.cssClass}"
+                                  th:text="${row.status.label}"></span>
+                        </td>
+                        <td>
+                            <span th:text="${row.config.updatedAt != null ? #temporals.format(row.config.updatedAt, 'yyyy-MM-dd HH:mm') : '-'}"></span>
+                        </td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-outline-secondary me-1"
+                                    data-bs-toggle="modal"
+                                    th:attr="data-bs-target='#editModal-' + ${row.config.id}">✏️ 编辑</button>
+                            <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/reupload-cover'}"
+                                  method="post" class="d-inline me-1">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">🔄 重新上传封面</button>
+                            </form>
+                            <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/delete'}"
+                                  method="post" class="d-inline"
+                                  onsubmit="return confirm('确认删除该地区欢迎语配置？删除只影响之后的新客户。')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">🗑️ 删除</button>
+                            </form>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="text-center py-4" th:if="${configs.isEmpty()}">
+            <p class="text-muted mb-0">暂无地区欢迎语配置</p>
+        </div>
+    </div>
+
+    <!-- 新增模态框 -->
+    <div class="modal fade" id="addModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <form th:action="@{/admin/region-welcome/create}" method="post"
+                  enctype="multipart/form-data" class="modal-content" data-guard-empty>
+                <div class="modal-header">
+                    <h5 class="modal-title">新增地区欢迎语</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">城市</label>
+                            <div class="combo-box position-relative">
+                                <input type="text" class="form-control combo-input pe-5"
+                                       placeholder="点击选择或输入搜索…" autocomplete="off">
+                                <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                      style="pointer-events:none;z-index:5;">▼</span>
+                                <select name="regionCity" class="d-none" required>
+                                    <option value="">请选择城市</option>
+                                    <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"></option>
+                                </select>
+                                <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                     style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">区县</label>
+                            <div class="combo-box position-relative">
+                                <input type="text" class="form-control combo-input pe-5"
+                                       placeholder="点击选择或输入搜索…" autocomplete="off">
+                                <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                      style="pointer-events:none;z-index:5;">▼</span>
+                                <select name="regionDistrict" class="d-none" required>
+                                    <option value="">请选择区县</option>
+                                    <option th:each="d : ${districts}" th:value="${d}" th:text="${d}"></option>
+                                </select>
+                                <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                     style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">欢迎语（覆盖默认文案，可留空）</label>
+                            <textarea name="welcomeText" class="form-control" rows="3"
+                                      placeholder="留空则沿用系统默认欢迎语" maxlength="500"></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">小程序 AppID</label>
+                            <input type="text" name="mpAppid" class="form-control" placeholder="wx…">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">小程序标题</label>
+                            <input type="text" name="mpTitle" class="form-control">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">小程序页面路径</label>
+                            <input type="text" name="mpPage" class="form-control" placeholder="pages/index/index?id=…">
+                            <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">封面图</label>
+                            <input type="file" name="cover" class="form-control" accept=".jpg,.jpeg,.png">
+                            <div class="form-text">建议 520×416，jpg/png，≤10MB。</div>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input type="checkbox" name="enabled" class="form-check-input" checked>
+                                <label class="form-check-label">启用该配置</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">确认添加</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 每行独立编辑模态框 -->
+    <div th:each="row : ${configs}">
+        <div class="modal fade" th:id="'editModal-' + ${row.config.id}" tabindex="-1">
+            <div class="modal-dialog modal-lg">
+                <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/update'}"
+                      method="post" enctype="multipart/form-data" class="modal-content" data-guard-empty>
+                    <div class="modal-header">
+                        <h5 class="modal-title"
+                            th:text="'编辑地区欢迎语 — ' + ${row.config.regionCity} + ' / ' + ${row.config.regionDistrict}"></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">城市</label>
+                                <div class="combo-box position-relative">
+                                    <input type="text" class="form-control combo-input pe-5"
+                                           th:value="${row.config.regionCity}"
+                                           placeholder="点击选择或输入搜索…" autocomplete="off">
+                                    <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                          style="pointer-events:none;z-index:5;">▼</span>
+                                    <select name="regionCity" class="d-none" required>
+                                        <option value="">请选择城市</option>
+                                        <option th:if="${!cities.contains(row.config.regionCity)}"
+                                                th:value="${row.config.regionCity}"
+                                                th:text="${row.config.regionCity}" th:selected="true"></option>
+                                        <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"
+                                                th:selected="${c == row.config.regionCity}"></option>
+                                    </select>
+                                    <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                         style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">区县</label>
+                                <div class="combo-box position-relative">
+                                    <input type="text" class="form-control combo-input pe-5"
+                                           th:value="${row.config.regionDistrict}"
+                                           placeholder="点击选择或输入搜索…" autocomplete="off">
+                                    <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                          style="pointer-events:none;z-index:5;">▼</span>
+                                    <select name="regionDistrict" class="d-none" required>
+                                        <option value="">请选择区县</option>
+                                        <option th:if="${!districts.contains(row.config.regionDistrict)}"
+                                                th:value="${row.config.regionDistrict}"
+                                                th:text="${row.config.regionDistrict}" th:selected="true"></option>
+                                        <option th:each="d : ${districts}" th:value="${d}" th:text="${d}"
+                                                th:selected="${d == row.config.regionDistrict}"></option>
+                                    </select>
+                                    <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                         style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">欢迎语（可留空则沿用默认文案）</label>
+                                <textarea name="welcomeText" class="form-control" rows="3"
+                                          maxlength="500" th:text="${row.config.welcomeText}"></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">小程序 AppID</label>
+                                <input type="text" name="mpAppid" class="form-control"
+                                       th:value="${row.config.mpAppid}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">小程序标题</label>
+                                <input type="text" name="mpTitle" class="form-control"
+                                       th:value="${row.config.mpTitle}">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">小程序页面路径</label>
+                                <input type="text" name="mpPage" class="form-control"
+                                       th:value="${row.config.mpPage}">
+                                <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。</div>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">封面图</label>
+                                <div class="mb-2" th:if="${row.config.mpCoverUrl != null}">
+                                    <img th:src="${row.config.mpCoverUrl}" style="height:60px"
+                                         class="rounded border" alt="当前封面">
+                                    <span class="text-muted small ms-2">当前封面</span>
+                                </div>
+                                <input type="file" name="cover" class="form-control" accept=".jpg,.jpeg,.png">
+                                <div class="form-text">不选则保留当前封面。建议 520×416，jpg/png，≤10MB。</div>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input type="checkbox" name="enabled" class="form-check-input"
+                                           th:checked="${row.config.enabled}">
+                                    <label class="form-check-label">启用该配置</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="submit" class="btn btn-primary">确认更新</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // 提交守卫：欢迎语/AppID/页面/标题全空且未选新封面时二次确认，避免保存无内容变更。
+    (function() {
+        function isEmpty(el) {
+            return !el || !el.value || el.value.trim() === '';
+        }
+        document.querySelectorAll('form[data-guard-empty]').forEach(function(form) {
+            form.addEventListener('submit', function(e) {
+                var wt = form.querySelector('[name="welcomeText"]');
+                var appid = form.querySelector('[name="mpAppid"]');
+                var page = form.querySelector('[name="mpPage"]');
+                var title = form.querySelector('[name="mpTitle"]');
+                var cover = form.querySelector('[name="cover"]');
+                var noCover = !cover || !cover.files || cover.files.length === 0;
+                if (isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
+                    if (!confirm('该配置不会改变任何内容，仍要保存吗？')) {
+                        e.preventDefault();
+                    }
+                }
+            });
+        });
+    })();
+    </script>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,132 @@
+package com.bookstore.qrcode.controller;
+
+import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.service.RegionWelcomeConfigService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.List;
+
+/**
+ * 管理后台：地区欢迎语与小程序卡配置页面。
+ *
+ * <p>按「城市 + 区县」维护覆盖用欢迎语与可选的企微小程序卡；封面文件即时预上传企微临时素材。
+ * 校验全部下沉到 {@link RegionWelcomeConfigService}，控制器只负责绑定表单、跳转与提示。</p>
+ *
+ * @author Bookstore Dev
+ * @since 2026-12-01
+ */
+@Slf4j
+@Controller
+@RequestMapping("/admin/region-welcome")
+@RequiredArgsConstructor
+public class RegionWelcomeController {
+
+    private final RegionWelcomeConfigService service;
+    private final QrCodeRepository qrCodeRepo;
+
+    /**
+     * 列表行：配置实体 + 素材新鲜度状态，供模板渲染徽章。
+     */
+    public record Row(RegionWelcomeConfig config, RegionWelcomeConfigService.MediaStatus status) {}
+
+    @GetMapping
+    public String list(Model model) {
+        List<Row> configs = service.findAll().stream()
+            .map(c -> new Row(c, service.mediaStatus(c)))
+            .toList();
+        List<String> cities = qrCodeRepo.findDistinctRegionCity();
+        List<String> districts = qrCodeRepo.findDistinctRegionDistrict();
+
+        model.addAttribute("configs", configs);
+        model.addAttribute("cities", cities);
+        model.addAttribute("districts", districts);
+        return "admin/region-welcome";
+    }
+
+    @PostMapping("/create")
+    public String create(@RequestParam(defaultValue = "") String regionCity,
+                         @RequestParam(defaultValue = "") String regionDistrict,
+                         @RequestParam(defaultValue = "") String welcomeText,
+                         @RequestParam(defaultValue = "") String mpAppid,
+                         @RequestParam(defaultValue = "") String mpPage,
+                         @RequestParam(defaultValue = "") String mpTitle,
+                         @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(value = "cover", required = false) MultipartFile cover,
+                         RedirectAttributes redirect) {
+        try {
+            RegionWelcomeConfigService.SaveResult result = service.create(
+                new RegionWelcomeConfigService.ConfigForm(
+                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover));
+            redirect.addFlashAttribute("message", saveMessage(result));
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
+    @PostMapping("/{id}/update")
+    public String update(@PathVariable Long id,
+                         @RequestParam(defaultValue = "") String regionCity,
+                         @RequestParam(defaultValue = "") String regionDistrict,
+                         @RequestParam(defaultValue = "") String welcomeText,
+                         @RequestParam(defaultValue = "") String mpAppid,
+                         @RequestParam(defaultValue = "") String mpPage,
+                         @RequestParam(defaultValue = "") String mpTitle,
+                         @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(value = "cover", required = false) MultipartFile cover,
+                         RedirectAttributes redirect) {
+        try {
+            RegionWelcomeConfigService.SaveResult result = service.update(id,
+                new RegionWelcomeConfigService.ConfigForm(
+                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover));
+            redirect.addFlashAttribute("message", saveMessage(result));
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
+    @PostMapping("/{id}/delete")
+    public String delete(@PathVariable Long id, RedirectAttributes redirect) {
+        try {
+            service.delete(id);
+            redirect.addFlashAttribute("message", "地区欢迎语配置已删除");
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
+    @PostMapping("/{id}/reupload-cover")
+    public String reuploadCover(@PathVariable Long id, RedirectAttributes redirect) {
+        try {
+            boolean ok = service.reuploadCover(id);
+            if (ok) {
+                redirect.addFlashAttribute("message", "封面素材已重新上传");
+            } else {
+                redirect.addFlashAttribute("error", "重新上传失败：请确认封面文件存在后重试");
+            }
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
+    private static String saveMessage(RegionWelcomeConfigService.SaveResult result) {
+        if (result.mediaUploadFailed()) {
+            return "封面已保存，但企微素材上传失败，可稍后点『重新上传封面』";
+        }
+        return "地区欢迎语配置已保存";
+    }
+}
