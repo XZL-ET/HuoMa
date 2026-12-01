@@ -13,9 +13,11 @@ import org.springframework.web.client.RestTemplate;
 import java.lang.reflect.Field;
 import java.time.Instant;
 
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -53,6 +55,9 @@ class WecomApiClientUploadMediaImageTest {
         server.expect(requestTo(
                 "https://qyapi.weixin.qq.com/cgi-bin/media/upload?access_token=test_token&type=image"))
             .andExpect(header("Content-Type", containsString("multipart/form-data")))
+            .andExpect(content().string(allOf(
+                containsString("name=\"media\""),
+                containsString("filename=\"cover.jpg\""))))
             .andRespond(withSuccess(
                 "{\"errcode\":0,\"media_id\":\"MEDIA1\",\"type\":\"image\"}",
                 MediaType.APPLICATION_JSON));
