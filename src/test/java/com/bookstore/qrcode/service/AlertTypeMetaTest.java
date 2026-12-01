@@ -48,6 +48,15 @@ class AlertTypeMetaTest {
     }
 
     @Test
+    @DisplayName("地区欢迎语素材保温失败：全局条件类，无 agent，深链到配置页")
+    void shouldClassifyRegionMediaWarmFail() {
+        assertThat(AlertTypeMeta.isConditionType("region_media_warm_fail")).isTrue();
+        assertThat(AlertTypeMeta.normalizeAgent("region_media_warm_fail", "u1")).isNull();
+        assertThat(AlertTypeMeta.linkFor("region_media_warm_fail", null)).isEqualTo("/admin/region-welcome");
+        assertThat(AlertTypeMeta.linkLabelFor("region_media_warm_fail")).isEqualTo("去重新上传");
+    }
+
+    @Test
     @DisplayName("归一化方法返回应写入告警行的值")
     void shouldNormalizeAgentAndQrForRow() {
         assertThat(AlertTypeMeta.normalizeAgent("traffic_spike", "u1")).isNull();

@@ -349,6 +349,26 @@ CREATE TABLE IF NOT EXISTS district_manager (
 );
 CREATE INDEX IF NOT EXISTS idx_dm_city ON district_manager (region_city);
 
+-- region_welcome_config：地区欢迎语与小程序卡配置
+CREATE TABLE IF NOT EXISTS region_welcome_config (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    region_city VARCHAR(50) NOT NULL,
+    region_district VARCHAR(50) NOT NULL,
+    welcome_text VARCHAR(500),
+    mp_appid VARCHAR(64),
+    mp_page VARCHAR(512),
+    mp_title VARCHAR(64),
+    mp_cover_url VARCHAR(512),
+    mp_cover_key VARCHAR(512),
+    mp_pic_media_id VARCHAR(512),
+    mp_media_uploaded_at TIMESTAMP,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_region_welcome UNIQUE (region_city, region_district)
+);
+CREATE INDEX IF NOT EXISTS idx_rwc_city ON region_welcome_config (region_city);
+
 -- qr_rotate_log：活码轮换/扩容日志
 CREATE TABLE IF NOT EXISTS qr_rotate_log (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,

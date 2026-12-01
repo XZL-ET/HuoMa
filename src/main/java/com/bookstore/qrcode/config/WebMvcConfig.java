@@ -22,10 +22,14 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Value("${upload.grade-cover-dir:./data/uploads/grade-covers}")
     private String gradeCoverDir;
 
+    @Value("${upload.mp-covers-dir:./data/uploads/mp-covers}")
+    private String mpCoverDir;
+
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registerDir(registry, cardPicDir, "/uploads/card-pics/**");
         registerDir(registry, gradeCoverDir, "/uploads/grade-covers/**");
+        registerDir(registry, mpCoverDir, "/uploads/mp-covers/**");
     }
 
     private void registerDir(ResourceHandlerRegistry registry, String dirValue, String urlPattern) {

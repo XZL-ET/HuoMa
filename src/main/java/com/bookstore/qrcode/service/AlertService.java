@@ -683,7 +683,8 @@ public class AlertService {
             // 会让持续刷新的行在首次创建满 24h 后被归档（隔天的自愈结果 13 分钟后就消失）。
             case "daily_anomaly_heal", "traffic_spike", "wechat_48002" ->
                 before(lastSeen, now.minusHours(24));
-            case "qr_agent_anomaly", "dlq_replay_exhausted", "deletion_report_fail" ->
+            case "qr_agent_anomaly", "dlq_replay_exhausted", "deletion_report_fail",
+                 "region_media_warm_fail" ->
                 before(lastSeen, now.minusDays(7));
             case "employee_departed_service" -> before(lastSeen, now.minusDays(30));
             // 仅归档旧文案的无权限告警；自愈告警 detail 也含 errcode=48002，绝不能匹配错误码
@@ -740,6 +741,24 @@ public class AlertService {
             + countText + "。这不是员工权限问题，无需在企微后台逐个恢复；"
             + "自 2026-07-21 起持续存在，需更换发送方案。";
         createAlert(null, "wechat_48002", AgentAlert.AlertSeverity.low,
+            detail, AgentAlert.AutoAction.none, null);
+    }
+
+    /**
+     * 地区欢迎语小程序卡封面素材每日保温重传失败告警（合并为一条系统级告警）。
+     *
+     * <p>detail 含机器可读的 {@code failed_count} 与中文说明；该类型为全局条件类，
+     * {@link #createAlert} 会把多次运行合并为同一条 open 行，避免逐行刷屏。</p>
+     *
+     * @param failedCount 本次保温重传失败的行数
+     */
+    public void alertRegionMediaWarmFailed(int failedCount) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("failed_count", failedCount);
+        detail.put("reason", "地区欢迎语小程序卡封面素材每日保温重传失败 " + failedCount
+            + " 条；对应区县的小程序卡将在素材过期后自动停发（欢迎语与表单卡不受影响），"
+            + "请去『地区欢迎语』页重新上传封面。");
+        createAlert(null, "region_media_warm_fail", AgentAlert.AlertSeverity.medium,
             detail, AgentAlert.AutoAction.none, null);
     }
 

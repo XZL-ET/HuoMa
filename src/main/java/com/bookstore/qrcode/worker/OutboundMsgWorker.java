@@ -4,6 +4,7 @@ import com.bookstore.qrcode.config.RedisConfig;
 import com.bookstore.qrcode.service.AlertService;
 import com.bookstore.qrcode.service.MessageGuardService;
 import com.bookstore.qrcode.service.MessageGuardService.ErrorAction;
+import com.bookstore.qrcode.service.RegionWelcomeConfigService;
 import com.bookstore.qrcode.wecom.*;
 import com.bookstore.qrcode.entity.*;
 import com.bookstore.qrcode.repository.*;
@@ -20,6 +21,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
@@ -73,6 +75,7 @@ public class OutboundMsgWorker {
     private final SchoolCategoryRepository categoryRepo;
     private final SchoolRepository schoolRepo;
     private final AlertService alertService;
+    private final RegionWelcomeConfigService regionWelcomeService;
 
     private volatile boolean running = true;
     @Value("${app.worker.outbound.threads:4}")
@@ -210,6 +213,8 @@ public class OutboundMsgWorker {
         String welcomeText = null;
         Long formTemplateId = null;
         String schoolName = "";
+        String regionCity = null;
+        String regionDistrict = null;
 
         if (qrCodeId != null) {
             QrCode qr = qrCodeRepo.findById(qrCodeId).orElse(null);
@@ -217,6 +222,8 @@ public class OutboundMsgWorker {
                 welcomeText = qr.getWelcomeText();
                 formTemplateId = qr.getFormTemplateId();
                 schoolName = qr.getSchoolName();  // 复用此处查询，避免重复查库
+                regionCity = qr.getRegionCity();
+                regionDistrict = qr.getRegionDistrict();
 
                 // L2: 分组继承（isBlank 过滤空字符串，防止穿透到 API 导致 40063）
                 if (qr.getGroupId() != null) {
@@ -248,6 +255,16 @@ public class OutboundMsgWorker {
                 .filter(v -> v != null && !v.isBlank())
                 .orElse("欢迎来到XX书店家校服务！");
         }
+
+        // 地区覆盖：活码所在城市+区县命中启用配置时，覆盖欢迎语并追加小程序卡
+        RegionWelcomeConfig regionCfg = null;
+        if (qrCodeId != null && regionCity != null && regionDistrict != null) {
+            regionCfg = regionWelcomeService.findEnabled(regionCity, regionDistrict).orElse(null);
+            if (regionCfg != null && !isBlank(regionCfg.getWelcomeText())) {
+                welcomeText = regionCfg.getWelcomeText();
+            }
+        }
+        Map<String, Object> mpAttach = regionCfg == null ? null : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
 
         // Template variable replacement
         String teacherName = "";
@@ -311,21 +328,36 @@ public class OutboundMsgWorker {
         // When welcome_code is available, attach form link directly — one API call for both.
         boolean sent = false;
         if (!isBlank(welcomeCode)) {
+            List<Map<String, Object>> attachments = new ArrayList<>();
+            if (formAttach != null) attachments.add(formAttach);
+            if (mpAttach != null) attachments.add(mpAttach);
+            List<Map<String, Object>> sendAttachments = attachments.isEmpty() ? null : attachments;
             try {
-                List<Map<String, Object>> attachments = formAttach != null
-                    ? List.of(formAttach) : null;
                 log.info("send_welcome_msg 请求: welcomeCode={}, text.len={}, hasAttach={}",
                     welcomeCode.substring(0, Math.min(20, welcomeCode.length())),
                     welcomeText != null ? welcomeText.length() : 0,
-                    attachments != null);
-                wecomApi.sendWelcomeMsg(welcomeCode, welcomeText, attachments);
+                    sendAttachments != null);
+                wecomApi.sendWelcomeMsg(welcomeCode, welcomeText, sendAttachments);
                 sent = true;
-                log.info("欢迎语+表单已通过 send_welcome_msg 发送: to={}, hasForm={}",
-                    externalUserId, formAttach != null);
+                log.info("欢迎语+表单已通过 send_welcome_msg 发送: to={}, hasForm={}, hasMiniProgram={}",
+                    externalUserId, formAttach != null, mpAttach != null);
             } catch (Exception e) {
-                // welcome_code expired (valid ~20s) or already used — fallback to sendMessage
-                // 不在此处检测添加失败：welcome_code 过期是常态，真正的失败由降级路径 sendMessage 判定
-                log.warn("send_welcome_msg 失败，降级到 sendMessage: external={}", externalUserId, e);
+                if (mpAttach != null) {
+                    log.warn("带小程序卡的 send_welcome_msg 失败，去掉小程序卡重试一次: external={}",
+                        externalUserId, e);
+                    try {
+                        wecomApi.sendWelcomeMsg(welcomeCode, welcomeText,
+                            formAttach != null ? List.of(formAttach) : null);
+                        sent = true;
+                    } catch (Exception retryEx) {
+                        log.warn("去掉小程序卡重试仍失败，降级到 sendMessage: external={}",
+                            externalUserId, retryEx);
+                    }
+                } else {
+                    // welcome_code expired (valid ~20s) or already used — fallback to sendMessage
+                    // 不在此处检测添加失败：welcome_code 过期是常态，真正的失败由降级路径 sendMessage 判定
+                    log.warn("send_welcome_msg 失败，降级到 sendMessage: external={}", externalUserId, e);
+                }
             }
         }
         if (!sent) {

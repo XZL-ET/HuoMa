@@ -6,10 +6,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -1019,6 +1022,47 @@ public class WecomApiClient {
         } catch (Exception e) {
             throw new WecomTransientException(-1,
                 "修改备注失败: " + e.getMessage(), null);
+        }
+    }
+
+    // ========================================================================
+    //  素材上传
+    //  文档: https://developer.work.weixin.qq.com/document/path/90253
+    // ========================================================================
+
+    /**
+     * 上传图片素材，返回企微 {@code media_id}。
+     * <p>
+     * <b>企微接口：</b>{@code POST /cgi-bin/media/upload?access_token=...&type=image}
+     * <p>以 {@code multipart/form-data} 形式提交，表单字段名为 {@code media}。
+     * 上传成功后返回的 media_id 可在欢迎语等消息附件中引用，有效期 3 天。
+     *
+     * @param bytes    图片字节内容
+     * @param filename 文件名（含扩展名，如 {@code cover.jpg}）
+     * @return 企微返回的 media_id 字符串
+     * @throws WecomApiException 上传失败时抛出；非零 errcode 按现有规则分类
+     */
+    public String uploadMediaImage(byte[] bytes, String filename) {
+        String url = BASE_URL + "/media/upload?access_token=" + getAccessToken() + "&type=image";
+        try {
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            body.add("media", new ByteArrayResource(bytes) {
+                @Override
+                public String getFilename() {
+                    return filename;
+                }
+            });
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
+            String resp = restTemplate.postForObject(url, entity, String.class);
+            JsonNode node = parseAndCheck(resp, "上传图片素材");
+            return node.get("media_id").asText();
+        } catch (WecomApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new WecomTransientException(-1,
+                "上传图片素材失败: " + e.getMessage(), null);
         }
     }
 
