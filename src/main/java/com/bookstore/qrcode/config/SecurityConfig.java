@@ -101,7 +101,8 @@ public class SecurityConfig {
                         // 严格同部门清退：仅 admin 可访问（破坏性操作，含开关与确认执行）
                         .requestMatchers("/strict-dept/**").hasRole("ADMIN")
                         // 登录页面及静态资源（含上传的卡片图片，企微服务器需匿名抓取）
-                        .requestMatchers("/login", "/css/**", "/js/**", "/uploads/**").permitAll()
+                        // /vendor/** 为本地打包的前端库，登录页与客户侧公开页也需匿名加载
+                        .requestMatchers("/login", "/css/**", "/js/**", "/vendor/**", "/uploads/**").permitAll()
                         // 运维端点：仅 admin（health 详情含 Stream/PEL 深度，dlq 重放为破坏性操作）
                         .requestMatchers("/api/health/**").hasRole("ADMIN")
                         // 自动在职继承全局开关：仅 admin（破坏性，影响全局继承行为）
