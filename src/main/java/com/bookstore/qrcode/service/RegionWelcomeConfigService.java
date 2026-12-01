@@ -10,9 +10,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -38,7 +42,30 @@ public class RegionWelcomeConfigService {
     /** 允许的封面扩展名。 */
     public static final Set<String> ALLOWED_COVER_EXT = Set.of("jpg", "jpeg", "png");
 
+    /** 企微临时素材有效期（3 天）。 */
+    public static final Duration MINIPROGRAM_MEDIA_TTL = Duration.ofDays(3);
+    /** 素材保温阈值（2 天）；age 小于该值视为新鲜，无需重传。 */
+    public static final Duration MEDIA_WARM_AGE = Duration.ofDays(2);
+
     private static final String COVER_DIR = "mp-covers";
+
+    /**
+     * 素材新鲜度状态，供管理页以徽章展示。
+     */
+    public enum MediaStatus {
+        VALID("有效", "bg-success"),
+        EXPIRING("即将过期", "bg-warning text-dark"),
+        EXPIRED("已过期", "bg-danger"),
+        MISSING("缺失", "bg-secondary");
+
+        public final String label;
+        public final String cssClass;
+
+        MediaStatus(String label, String cssClass) {
+            this.label = label;
+            this.cssClass = cssClass;
+        }
+    }
 
     private final RegionWelcomeConfigRepository repository;
     private final FileStorageService fileStorageService;
@@ -159,6 +186,145 @@ public class RegionWelcomeConfigService {
     public RegionWelcomeConfig get(Long id) {
         return repository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("配置不存在"));
+    }
+
+    // ==================== 发送查询 ====================
+
+    /**
+     * 按城市与区县查找已启用配置，供加好友回调覆盖欢迎语使用。
+     *
+     * <p>城市或区县 trim 后为空时直接返回空且不查库；查询异常按未命中处理并记录警告，
+     * 不向上抛出，避免影响加好友主流程。</p>
+     *
+     * @param regionCity     城市
+     * @param regionDistrict 区县
+     * @return 命中的已启用配置
+     */
+    public Optional<RegionWelcomeConfig> findEnabled(String regionCity, String regionDistrict) {
+        String city = trim(regionCity);
+        String district = trim(regionDistrict);
+        if (!hasText(city) || !hasText(district)) {
+            return Optional.empty();
+        }
+        try {
+            return repository.findByRegionCityAndRegionDistrictAndEnabledTrue(city, district);
+        } catch (RuntimeException e) {
+            log.warn("地区欢迎语查询失败: {}-{}", city, district, e);
+            return Optional.empty();
+        }
+    }
+
+    // ==================== 小程序卡附件 ====================
+
+    /**
+     * 构造企微小程序卡附件；任一必需项缺失或素材已超过有效期时返回 {@code null}，
+     * 并记录一次「跳过小程序卡」警告。
+     *
+     * @param cfg 地区配置，可为 null
+     * @return 满足条件返回 {@code {"msgtype":"miniprogram","miniprogram":{...}}}，否则 null
+     */
+    public Map<String, Object> buildMiniProgramAttachment(RegionWelcomeConfig cfg) {
+        String reason = miniProgramUnavailableReason(cfg, LocalDateTime.now());
+        if (reason != null) {
+            String city = cfg == null ? null : cfg.getRegionCity();
+            String district = cfg == null ? null : cfg.getRegionDistrict();
+            log.warn("跳过小程序卡: {}-{}, 原因={}", city, district, reason);
+            return null;
+        }
+        Map<String, Object> inner = new LinkedHashMap<>();
+        inner.put("title", cfg.getMpTitle());
+        inner.put("appid", cfg.getMpAppid());
+        inner.put("page", cfg.getMpPage());
+        inner.put("pic_media_id", cfg.getMpPicMediaId());
+
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("msgtype", "miniprogram");
+        root.put("miniprogram", inner);
+        return root;
+    }
+
+    /**
+     * 返回附件不可用原因；可用时返回 {@code null}。素材有效期按「≤ 3 天」为界。
+     */
+    private static String miniProgramUnavailableReason(RegionWelcomeConfig cfg, LocalDateTime now) {
+        if (cfg == null) {
+            return "配置为空";
+        }
+        if (!Boolean.TRUE.equals(cfg.getEnabled())) {
+            return "未启用";
+        }
+        if (!hasText(cfg.getMpAppid())) {
+            return "缺少 appid";
+        }
+        if (!hasText(cfg.getMpPage())) {
+            return "缺少 page";
+        }
+        if (!hasText(cfg.getMpTitle())) {
+            return "缺少 title";
+        }
+        if (!hasText(cfg.getMpPicMediaId())) {
+            return "缺少 pic_media_id";
+        }
+        if (cfg.getMpMediaUploadedAt() == null) {
+            return "缺少素材上传时间";
+        }
+        if (cfg.getMpMediaUploadedAt().plus(MINIPROGRAM_MEDIA_TTL).isBefore(now)) {
+            return "素材已超过有效期";
+        }
+        return null;
+    }
+
+    // ==================== 素材状态 ====================
+
+    /**
+     * 计算素材新鲜度状态：无 media_id 或上传时间为空为 MISSING；
+     * age &lt; 2 天为 VALID；≤ 3 天为 EXPIRING；否则 EXPIRED。
+     *
+     * @param cfg 地区配置，可为 null（视为 MISSING）
+     * @return 素材状态
+     */
+    public MediaStatus mediaStatus(RegionWelcomeConfig cfg) {
+        if (cfg == null || !hasText(cfg.getMpPicMediaId()) || cfg.getMpMediaUploadedAt() == null) {
+            return MediaStatus.MISSING;
+        }
+        Duration age = Duration.between(cfg.getMpMediaUploadedAt(), LocalDateTime.now());
+        if (age.toMillis() < MEDIA_WARM_AGE.toMillis()) {
+            return MediaStatus.VALID;
+        }
+        if (age.toMillis() <= MINIPROGRAM_MEDIA_TTL.toMillis()) {
+            return MediaStatus.EXPIRING;
+        }
+        return MediaStatus.EXPIRED;
+    }
+
+    // ==================== 素材保温 ====================
+
+    /**
+     * 对已启用配置中素材临近或已过有效期的行重新上传封面素材。
+     *
+     * <p>仅处理有封面 key 且（上传时间为空 或 早于 {@code now-2d}）的行；每行复用
+     * {@link #uploadMedia}，单行失败只计数并记录错误，不中断整批也不向上抛出。</p>
+     *
+     * @return 重传失败的行数
+     */
+    public int warmExpiredMedia() {
+        int failed = 0;
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime threshold = now.minus(MEDIA_WARM_AGE);
+        for (RegionWelcomeConfig cfg : repository.findByEnabledTrue()) {
+            if (!hasText(cfg.getMpCoverKey())) {
+                continue;
+            }
+            LocalDateTime uploadedAt = cfg.getMpMediaUploadedAt();
+            if (uploadedAt != null && !uploadedAt.isBefore(threshold)) {
+                continue; // 素材仍新鲜，跳过
+            }
+            if (!uploadMedia(cfg)) {
+                failed++;
+                log.error("地区欢迎语素材保温失败: {}-{}", cfg.getRegionCity(), cfg.getRegionDistrict());
+            }
+        }
+        return failed;
     }
 
     // ==================== 素材预上传 ====================

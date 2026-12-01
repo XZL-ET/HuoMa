@@ -1,0 +1,250 @@
+package com.bookstore.qrcode.service;
+
+import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.repository.RegionWelcomeConfigRepository;
+import com.bookstore.qrcode.wecom.WecomApiClient;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+/**
+ * RegionWelcomeConfigService 发送查询 / 附件构造 / 素材状态 / 保温测试。
+ *
+ * @author Bookstore Dev
+ * @since 2026-12-01
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("RegionWelcomeConfigService 发送与素材")
+class RegionWelcomeConfigServiceSendTest {
+
+    private static final String CITY = "佛山市";
+    private static final String DISTRICT = "禅城区";
+
+    @Mock private RegionWelcomeConfigRepository repo;
+    @Mock private FileStorageService storage;
+    @Mock private WecomApiClient wecomApi;
+
+    @InjectMocks private RegionWelcomeConfigService service;
+
+    private RegionWelcomeConfig cfg;
+    private RegionWelcomeConfig staleCfg;
+    private RegionWelcomeConfig freshCfg;
+
+    @BeforeEach
+    void setUp() {
+        cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx-test").mpPage("pages/index/index").mpTitle("卡片")
+            .mpPicMediaId("MEDIA1").mpCoverKey("mp-covers/c.jpg")
+            .mpMediaUploadedAt(LocalDateTime.now().minusHours(1))
+            .enabled(true).build();
+
+        staleCfg = RegionWelcomeConfig.builder()
+            .id(2L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx-test").mpPage("pages/index/index").mpTitle("卡片")
+            .mpPicMediaId("STALE").mpCoverKey("mp-covers/stale.jpg")
+            .mpMediaUploadedAt(LocalDateTime.now().minusDays(3))
+            .enabled(true).build();
+
+        freshCfg = RegionWelcomeConfig.builder()
+            .id(3L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx-test").mpPage("pages/index/index").mpTitle("卡片")
+            .mpPicMediaId("FRESH").mpCoverKey("mp-covers/fresh.jpg")
+            .mpMediaUploadedAt(LocalDateTime.now().minusHours(1))
+            .enabled(true).build();
+    }
+
+    // ==================== findEnabled ====================
+
+    @Test
+    void findEnabledTrimsBothSides() {
+        when(repo.findByRegionCityAndRegionDistrictAndEnabledTrue("佛山市", "禅城区"))
+            .thenReturn(Optional.of(cfg));
+        assertTrue(service.findEnabled(" 佛山市 ", "禅城区 ").isPresent());
+    }
+
+    @Test
+    @DisplayName("findEnabled — 仓储异常返回 empty 且不冒泡")
+    void findEnabledRepositoryExceptionReturnsEmpty() {
+        when(repo.findByRegionCityAndRegionDistrictAndEnabledTrue(CITY, DISTRICT))
+            .thenThrow(new RuntimeException("db down"));
+
+        assertTrue(service.findEnabled(CITY, DISTRICT).isEmpty());
+    }
+
+    @Test
+    @DisplayName("findEnabled — 空入参直接返回 empty 且不查库")
+    void findEnabledBlankInputReturnsEmptyWithoutQuery() {
+        assertTrue(service.findEnabled("  ", DISTRICT).isEmpty());
+        assertTrue(service.findEnabled(null, DISTRICT).isEmpty());
+
+        verify(repo, never()).findByRegionCityAndRegionDistrictAndEnabledTrue(any(), any());
+    }
+
+    // ==================== buildMiniProgramAttachment ====================
+
+    @Test
+    void attachmentIsSkippedWhenMediaOlderThanThreeDays() {
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minusDays(3).minusHours(1));
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 完整配置产出 miniprogram 结构")
+    void attachmentIncludesAllFourInnerFields() {
+        Map<String, Object> att = service.buildMiniProgramAttachment(cfg);
+
+        assertNotNull(att);
+        assertEquals("miniprogram", att.get("msgtype"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inner = (Map<String, Object>) att.get("miniprogram");
+        assertNotNull(inner);
+        assertEquals("卡片", inner.get("title"));
+        assertEquals("wx-test", inner.get("appid"));
+        assertEquals("pages/index/index", inner.get("page"));
+        assertEquals("MEDIA1", inner.get("pic_media_id"));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 缺 appid 返回 null")
+    void attachmentNullWhenMissingAppid() {
+        cfg.setMpAppid(null);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 缺 page 返回 null")
+    void attachmentNullWhenMissingPage() {
+        cfg.setMpPage(null);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 缺 title 返回 null")
+    void attachmentNullWhenMissingTitle() {
+        cfg.setMpTitle(null);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 缺 media id 返回 null")
+    void attachmentNullWhenMissingMediaId() {
+        cfg.setMpPicMediaId(null);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 上传时间为空返回 null")
+    void attachmentNullWhenUploadedAtNull() {
+        cfg.setMpMediaUploadedAt(null);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 未启用返回 null")
+    void attachmentNullWhenDisabled() {
+        cfg.setEnabled(false);
+        assertNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 素材 2.5 天仍有效")
+    void attachmentSurvivesAtTwoAndHalfDays() {
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(2)).minusHours(12));
+        assertNotNull(service.buildMiniProgramAttachment(cfg));
+    }
+
+    // ==================== mediaStatus ====================
+
+    @Test
+    @DisplayName("mediaStatus — 无 media id 为 MISSING")
+    void mediaStatusMissingWhenNoMediaId() {
+        cfg.setMpPicMediaId(null);
+        assertEquals(RegionWelcomeConfigService.MediaStatus.MISSING, service.mediaStatus(cfg));
+    }
+
+    @Test
+    @DisplayName("mediaStatus — 上传时间为空为 MISSING")
+    void mediaStatusMissingWhenUploadedAtNull() {
+        cfg.setMpMediaUploadedAt(null);
+        assertEquals(RegionWelcomeConfigService.MediaStatus.MISSING, service.mediaStatus(cfg));
+    }
+
+    @Test
+    @DisplayName("mediaStatus — 1 小时为 VALID")
+    void mediaStatusValidAtOneHour() {
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minusHours(1));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.VALID, service.mediaStatus(cfg));
+    }
+
+    @Test
+    @DisplayName("mediaStatus — 2 天整为 EXPIRING")
+    void mediaStatusExpiringAtTwoDays() {
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(2)));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRING, service.mediaStatus(cfg));
+    }
+
+    @Test
+    @DisplayName("mediaStatus — 略小于 3 天(过期边界)仍为 EXPIRING")
+    void mediaStatusJustUnderThreeDaysIsExpiring() {
+        // 用略小于 3 天规避真实时钟漂移：边界为包含(≤3 天)。
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(3)).plusSeconds(2));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRING, service.mediaStatus(cfg));
+    }
+
+    @Test
+    @DisplayName("mediaStatus — 3 天 + 1 小时为 EXPIRED")
+    void mediaStatusExpiredAtThreeDaysPlusHour() {
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minusDays(3).minusHours(1));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRED, service.mediaStatus(cfg));
+    }
+
+    // ==================== warmExpiredMedia ====================
+
+    @Test
+    void warmReuploadsOnlyEnabledRowsOlderThanTwoDays() {
+        when(repo.findByEnabledTrue()).thenReturn(List.of(staleCfg, freshCfg));
+        when(storage.readBytesByKey(anyString())).thenReturn("img".getBytes());
+        when(wecomApi.uploadMediaImage(any(), any())).thenReturn("M2");
+        assertEquals(0, service.warmExpiredMedia());
+        verify(wecomApi, times(1)).uploadMediaImage(any(), any());
+    }
+
+    @Test
+    @DisplayName("warmExpiredMedia — 无封面 key 的行跳过、不读不传")
+    void warmSkipsRowWithoutCoverKey() {
+        RegionWelcomeConfig noKey = RegionWelcomeConfig.builder()
+            .id(9L).regionCity("广州市").regionDistrict("天河区")
+            .mpMediaUploadedAt(LocalDateTime.now().minusDays(4))
+            .enabled(true).build();
+        when(repo.findByEnabledTrue()).thenReturn(List.of(noKey));
+
+        assertEquals(0, service.warmExpiredMedia());
+
+        verify(storage, never()).readBytesByKey(anyString());
+        verify(wecomApi, never()).uploadMediaImage(any(), any());
+    }
+
+    @Test
+    void warmMissingBytesCountsAsFailure() {
+        when(repo.findByEnabledTrue()).thenReturn(List.of(staleCfg));
+        when(storage.readBytesByKey(anyString())).thenReturn(null);
+        assertEquals(1, service.warmExpiredMedia());
+    }
+}
