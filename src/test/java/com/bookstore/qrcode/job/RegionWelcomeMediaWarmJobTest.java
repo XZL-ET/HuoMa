@@ -14,8 +14,10 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -47,7 +49,7 @@ class RegionWelcomeMediaWarmJobTest {
     }
 
     @Test
-    @DisplayName("无失败行时不告警")
+    @DisplayName("无失败行时自动关闭保温告警且不新开告警")
     void noAlertWhenNothingFailed() {
         when(guard.runExclusive(anyString(), any(), any())).thenAnswer(inv -> {
             ((Runnable) inv.getArgument(2)).run();
@@ -55,7 +57,8 @@ class RegionWelcomeMediaWarmJobTest {
         });
         when(service.warmExpiredMedia()).thenReturn(0);
         job.warm();
-        verifyNoInteractions(alertService);
+        verify(alertService).resolveOpenByType("region_media_warm_fail");
+        verify(alertService, never()).alertRegionMediaWarmFailed(anyInt());
     }
 
     @Test

@@ -170,6 +170,48 @@ class RegionWelcomeConfigServiceSendTest {
         assertNotNull(service.buildMiniProgramAttachment(cfg));
     }
 
+    // ==================== cardIntended / 纯文本稳态 ====================
+
+    @Test
+    @DisplayName("cardIntended — 仅填 appid 即视为意图配卡")
+    void cardIntendedTrueWhenOnlyAppidSet() {
+        RegionWelcomeConfig textOnly = RegionWelcomeConfig.builder()
+            .id(10L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx-only").enabled(true).build();
+        assertTrue(RegionWelcomeConfigService.cardIntended(textOnly));
+    }
+
+    @Test
+    @DisplayName("cardIntended — 四个字段齐全为 true")
+    void cardIntendedTrueWhenAllSet() {
+        assertTrue(RegionWelcomeConfigService.cardIntended(cfg));
+    }
+
+    @Test
+    @DisplayName("cardIntended — 四个字段全空为 false")
+    void cardIntendedFalseWhenAllBlank() {
+        RegionWelcomeConfig textOnly = RegionWelcomeConfig.builder()
+            .id(11L).regionCity(CITY).regionDistrict(DISTRICT)
+            .enabled(true).build();
+        assertFalse(RegionWelcomeConfigService.cardIntended(textOnly));
+    }
+
+    @Test
+    @DisplayName("cardIntended — null 配置为 false")
+    void cardIntendedFalseWhenNull() {
+        assertFalse(RegionWelcomeConfigService.cardIntended(null));
+    }
+
+    @Test
+    @DisplayName("buildMiniProgramAttachment — 纯文本覆盖(卡字段全空)仍返回 null")
+    void attachmentNullForTextOnlyConfig() {
+        RegionWelcomeConfig textOnly = RegionWelcomeConfig.builder()
+            .id(12L).regionCity(CITY).regionDistrict(DISTRICT)
+            .welcomeText("欢迎光临")
+            .enabled(true).build();
+        assertNull(service.buildMiniProgramAttachment(textOnly));
+    }
+
     // ==================== mediaStatus ====================
 
     @Test
@@ -203,8 +245,8 @@ class RegionWelcomeConfigServiceSendTest {
     @Test
     @DisplayName("mediaStatus — 略小于 3 天(过期边界)仍为 EXPIRING")
     void mediaStatusJustUnderThreeDaysIsExpiring() {
-        // 用略小于 3 天规避真实时钟漂移：边界为包含(≤3 天)。
-        cfg.setMpMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(3)).plusSeconds(2));
+        // 用略小于 3 天(3d − 5min)规避真实时钟漂移：边界为包含(≤3 天)。
+        cfg.setMpMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(3)).plusMinutes(5));
         assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRING, service.mediaStatus(cfg));
     }
 

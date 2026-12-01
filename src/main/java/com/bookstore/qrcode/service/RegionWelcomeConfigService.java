@@ -218,7 +218,7 @@ public class RegionWelcomeConfigService {
 
     /**
      * 构造企微小程序卡附件；任一必需项缺失或素材已超过有效期时返回 {@code null}，
-     * 并记录一次「跳过小程序卡」警告。
+     * 并按「是否意图配卡」分级记录日志：卡字段有填写记为 WARN，纯文本稳态记为 DEBUG。
      *
      * @param cfg 地区配置，可为 null
      * @return 满足条件返回 {@code {"msgtype":"miniprogram","miniprogram":{...}}}，否则 null
@@ -228,7 +228,11 @@ public class RegionWelcomeConfigService {
         if (reason != null) {
             String city = cfg == null ? null : cfg.getRegionCity();
             String district = cfg == null ? null : cfg.getRegionDistrict();
-            log.warn("跳过小程序卡: {}-{}, 原因={}", city, district, reason);
+            if (cardIntended(cfg)) {
+                log.warn("跳过小程序卡: {}-{}, 原因={}", city, district, reason);
+            } else {
+                log.debug("跳过小程序卡: {}-{}, 原因={}", city, district, reason);
+            }
             return null;
         }
         Map<String, Object> inner = new LinkedHashMap<>();
@@ -272,6 +276,21 @@ public class RegionWelcomeConfigService {
             return "素材已超过有效期";
         }
         return null;
+    }
+
+    /**
+     * 判断该配置行是否「意图」配置小程序卡：非空且至少填写了 appid/page/title/pic_media_id 之一。
+     *
+     * <p>用于区分「运营确实配了卡但不可用」（值得 WARN）与「纯文本覆盖、卡字段全空」的稳态（仅 DEBUG）。</p>
+     */
+    static boolean cardIntended(RegionWelcomeConfig cfg) {
+        if (cfg == null) {
+            return false;
+        }
+        return hasText(cfg.getMpAppid())
+            || hasText(cfg.getMpPage())
+            || hasText(cfg.getMpTitle())
+            || hasText(cfg.getMpPicMediaId());
     }
 
     // ==================== 素材状态 ====================

@@ -47,6 +47,8 @@ public class RegionWelcomeMediaWarmJob {
         }
         if (failed > 0) {
             alertService.alertRegionMediaWarmFailed(failed);
+        } else {
+            alertService.resolveOpenByType("region_media_warm_fail");
         }
     }
 }
