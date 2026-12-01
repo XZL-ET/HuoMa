@@ -77,6 +77,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
             "去活码详情重新同步", AgentAlert.AlertSeverity.high, false),
         new AlertTypeMeta("qr_service_removed", "活码服务老师被移除",
             "去活码详情重新配置", AgentAlert.AlertSeverity.high, false),
+        new AlertTypeMeta("region_media_warm_fail", "地区欢迎语素材保温失败",
+            "去地区欢迎语页重新上传封面", AgentAlert.AlertSeverity.medium, true),
         // ===== 事件类 =====
         new AlertTypeMeta("add_fail", "加好友失败",
             "去员工管理排查失败原因", AgentAlert.AlertSeverity.high, false),
@@ -112,7 +114,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
         "daily_reset_failure",
         "deletion_report_fail",
         "daily_anomaly_heal",
-        "wechat_48002"
+        "wechat_48002",
+        "region_media_warm_fail"
     );
 
     /**
@@ -143,7 +146,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
         "dlq_replay_exhausted",
         "employee_departed_service",
         "qr_sync_failed_on_create",
-        "qr_service_removed"
+        "qr_service_removed",
+        "region_media_warm_fail"
     );
 
     /** 深链到具体活码（无 id 时回退到活码列表）的类型。 */
@@ -248,6 +252,7 @@ public record AlertTypeMeta(String type, String label, String suggestion,
                  "tag_stream_backlog", "datafill_stream_backlog", "outbound_stream_backlog",
                  "transfer_stream_backlog", "daily_reset_failure" -> "/dashboard";
             case "deletion_report_fail" -> "/deletion-records";
+            case "region_media_warm_fail" -> "/admin/region-welcome";
             default -> "";
         };
     }
@@ -270,6 +275,7 @@ public record AlertTypeMeta(String type, String label, String suggestion,
                  "tag_stream_backlog", "datafill_stream_backlog", "outbound_stream_backlog",
                  "transfer_stream_backlog", "daily_reset_failure" -> "去总览";
             case "deletion_report_fail" -> "去删除记录";
+            case "region_media_warm_fail" -> "去重新上传";
             default -> "";
         };
     }
