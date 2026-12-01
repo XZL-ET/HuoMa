@@ -264,7 +264,7 @@ public class OutboundMsgWorker {
                 welcomeText = regionCfg.getWelcomeText();
             }
         }
-        Map<String, Object> mpAttach = regionWelcomeService.buildMiniProgramAttachment(regionCfg);
+        Map<String, Object> mpAttach = regionCfg == null ? null : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
 
         // Template variable replacement
         String teacherName = "";
