@@ -212,6 +212,51 @@ class RegionWelcomeConfigServiceSendTest {
         assertNull(service.buildMiniProgramAttachment(textOnly));
     }
 
+    // ==================== cardConfigIncomplete ====================
+
+    @Test
+    @DisplayName("cardConfigIncomplete — 启用且卡字段只填部分为 true")
+    void cardConfigIncompleteWhenPartial() {
+        RegionWelcomeConfig partial = RegionWelcomeConfig.builder()
+            .id(13L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx1234567890abcdef").enabled(true).build();
+        assertTrue(service.cardConfigIncomplete(partial));
+    }
+
+    @Test
+    @DisplayName("cardConfigIncomplete — 启用、三项齐全但无封面为 true")
+    void cardConfigIncompleteWhenNoCover() {
+        RegionWelcomeConfig noCover = RegionWelcomeConfig.builder()
+            .id(14L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx1234567890abcdef").mpPage("pages/x").mpTitle("卡片")
+            .enabled(true).build();
+        assertTrue(service.cardConfigIncomplete(noCover));
+    }
+
+    @Test
+    @DisplayName("cardConfigIncomplete — 完整配置为 false")
+    void cardConfigIncompleteFalseForComplete() {
+        assertFalse(service.cardConfigIncomplete(cfg));
+    }
+
+    @Test
+    @DisplayName("cardConfigIncomplete — 纯文字配置为 false")
+    void cardConfigIncompleteFalseForTextOnly() {
+        RegionWelcomeConfig textOnly = RegionWelcomeConfig.builder()
+            .id(15L).regionCity(CITY).regionDistrict(DISTRICT)
+            .welcomeText("hi").enabled(true).build();
+        assertFalse(service.cardConfigIncomplete(textOnly));
+    }
+
+    @Test
+    @DisplayName("cardConfigIncomplete — 停用配置不提示")
+    void cardConfigIncompleteFalseWhenDisabled() {
+        RegionWelcomeConfig partial = RegionWelcomeConfig.builder()
+            .id(16L).regionCity(CITY).regionDistrict(DISTRICT)
+            .mpAppid("wx1234567890abcdef").enabled(false).build();
+        assertFalse(service.cardConfigIncomplete(partial));
+    }
+
     // ==================== mediaStatus ====================
 
     @Test
@@ -276,6 +321,22 @@ class RegionWelcomeConfigServiceSendTest {
             .mpMediaUploadedAt(LocalDateTime.now().minusDays(4))
             .enabled(true).build();
         when(repo.findByEnabledTrue()).thenReturn(List.of(noKey));
+
+        assertEquals(0, service.warmExpiredMedia());
+
+        verify(storage, never()).readBytesByKey(anyString());
+        verify(wecomApi, never()).uploadMediaImage(any(), any());
+    }
+
+    @Test
+    @DisplayName("warmExpiredMedia — 纯文字配置(残留封面)不保温")
+    void warmSkipsTextOnlyWithLeftoverCover() {
+        RegionWelcomeConfig textOnly = RegionWelcomeConfig.builder()
+            .id(21L).regionCity(CITY).regionDistrict(DISTRICT)
+            .welcomeText("hi").mpCoverKey("mp-covers/old.jpg")
+            .mpMediaUploadedAt(LocalDateTime.now().minusDays(4))
+            .enabled(true).build();
+        when(repo.findByEnabledTrue()).thenReturn(List.of(textOnly));
 
         assertEquals(0, service.warmExpiredMedia());
 

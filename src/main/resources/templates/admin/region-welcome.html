@@ -49,6 +49,7 @@
                             <span th:text="${row.config.welcomeText != null ? #strings.abbreviate(row.config.welcomeText, 30) : '—'}"></span>
                         </td>
                         <td>
+                            <span class="badge bg-warning text-dark" th:if="${row.cardIncomplete}">配置不完整</span>
                             <div th:if="${row.config.mpTitle != null}" th:text="${row.config.mpTitle}"></div>
                             <small class="text-muted" th:if="${row.config.mpPage != null}" th:text="${row.config.mpPage}"></small>
                             <span th:if="${row.config.mpTitle == null and row.config.mpPage == null}" class="text-muted">—</span>
@@ -69,7 +70,8 @@
                             <button class="btn btn-sm btn-outline-secondary me-1"
                                     data-bs-toggle="modal"
                                     th:attr="data-bs-target='#editModal-' + ${row.config.id}">✏️ 编辑</button>
-                            <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/reupload-cover'}"
+                            <form th:if="${row.config.mpCoverKey != null}"
+                                  th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/reupload-cover'}"
                                   method="post" class="d-inline me-1">
                                 <button type="submit" class="btn btn-sm btn-outline-primary">🔄 重新上传封面</button>
                             </form>
@@ -101,7 +103,7 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label">城市</label>
-                            <div class="combo-box position-relative">
+                            <div class="combo-box region-city-combo position-relative">
                                 <input type="text" class="form-control combo-input pe-5"
                                        placeholder="点击选择或输入搜索…" autocomplete="off">
                                 <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
@@ -116,7 +118,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">区县</label>
-                            <div class="combo-box position-relative">
+                            <div class="combo-box region-district-combo position-relative">
                                 <input type="text" class="form-control combo-input pe-5"
                                        placeholder="点击选择或输入搜索…" autocomplete="off">
                                 <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
@@ -145,7 +147,7 @@
                         <div class="col-12">
                             <label class="form-label">小程序页面路径</label>
                             <input type="text" name="mpPage" class="form-control" placeholder="pages/index/index?id=…">
-                            <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。</div>
+                            <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。发小程序卡时，AppID / 标题 / 页面路径三项需同时填写，并上传封面。</div>
                         </div>
                         <div class="col-12">
                             <label class="form-label">封面图</label>
@@ -183,7 +185,7 @@
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label">城市</label>
-                                <div class="combo-box position-relative">
+                                <div class="combo-box region-city-combo position-relative">
                                     <input type="text" class="form-control combo-input pe-5"
                                            th:value="${row.config.regionCity}"
                                            placeholder="点击选择或输入搜索…" autocomplete="off">
@@ -203,7 +205,7 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">区县</label>
-                                <div class="combo-box position-relative">
+                                <div class="combo-box region-district-combo position-relative">
                                     <input type="text" class="form-control combo-input pe-5"
                                            th:value="${row.config.regionDistrict}"
                                            placeholder="点击选择或输入搜索…" autocomplete="off">
@@ -240,11 +242,11 @@
                                 <label class="form-label">小程序页面路径</label>
                                 <input type="text" name="mpPage" class="form-control"
                                        th:value="${row.config.mpPage}">
-                                <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。</div>
+                                <div class="form-text">页面路径必须是小程序<b>已发布页面</b>，且<b>不能是 tabBar 页面</b>；此处仅提示，最终以发送报错为准。发小程序卡时，AppID / 标题 / 页面路径三项需同时填写，并上传封面。</div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label">封面图</label>
-                                <div class="mb-2" th:if="${row.config.mpCoverUrl != null}">
+                                <div class="mb-2 existing-cover" th:if="${row.config.mpCoverUrl != null}">
                                     <img th:src="${row.config.mpCoverUrl}" style="height:60px"
                                          class="rounded border" alt="当前封面">
                                     <span class="text-muted small ms-2">当前封面</span>
@@ -271,13 +273,49 @@
     </div>
 
     <script>
-    // 提交守卫：欢迎语/AppID/页面/标题全空且未选新封面时二次确认，避免保存无内容变更。
+    // 提交守卫：
+    // 1) 小程序卡三字段(AppID/标题/页面路径)要么全空、要么全填，且配卡时须有封面(编辑可沿用已有)；
+    // 2) 欢迎语/AppID/页面/标题全空且未选新封面时二次确认，避免保存无内容变更。
     (function() {
         function isEmpty(el) {
             return !el || !el.value || el.value.trim() === '';
         }
+
+        function miniProgramError(form) {
+            // 停用配置不发送小程序卡，允许暂存不完整字段（与后端一致）
+            var enabledEl = form.querySelector('[name="enabled"]');
+            if (enabledEl && !enabledEl.checked) return null;
+            var appid = form.querySelector('[name="mpAppid"]');
+            var page = form.querySelector('[name="mpPage"]');
+            var title = form.querySelector('[name="mpTitle"]');
+            var filled = [appid, page, title].filter(function(el) {
+                return !isEmpty(el);
+            }).length;
+            if (filled === 0) return null;
+            if (filled < 3) {
+                return '配小程序卡时，AppID、标题、页面路径必须同时填写；若只覆盖欢迎语，请将三项都留空。';
+            }
+            var appidVal = appid && appid.value ? appid.value.trim() : '';
+            if (!/^wx[0-9A-Za-z]{16}$/.test(appidVal)) {
+                return '小程序 AppID 格式不正确（应为 wx 开头的 18 位字符）。';
+            }
+            var cover = form.querySelector('[name="cover"]');
+            var hasNewCover = cover && cover.files && cover.files.length > 0;
+            var hasExistingCover = !!form.querySelector('.existing-cover');
+            if (!hasNewCover && !hasExistingCover) {
+                return '配小程序卡时必须上传封面图。';
+            }
+            return null;
+        }
+
         document.querySelectorAll('form[data-guard-empty]').forEach(function(form) {
             form.addEventListener('submit', function(e) {
+                var mpError = miniProgramError(form);
+                if (mpError) {
+                    e.preventDefault();
+                    alert(mpError);
+                    return;
+                }
                 var wt = form.querySelector('[name="welcomeText"]');
                 var appid = form.querySelector('[name="mpAppid"]');
                 var page = form.querySelector('[name="mpPage"]');
@@ -289,6 +327,66 @@
                         e.preventDefault();
                     }
                 }
+            });
+        });
+    })();
+    </script>
+
+    <script th:inline="javascript">
+        // 城市 → 该城市下真实存在的门店单元（区县），由后端 cityDistricts 注入
+        window.REGION_CITY_DISTRICTS = /*[[${cityDistricts}]]*/ {};
+    </script>
+    <script>
+    // 城市→区县联动：区县候选只保留所选城市下真实存在的门店单元，杜绝跨市选错。
+    (function() {
+        var MAP = window.REGION_CITY_DISTRICTS || {};
+
+        function fillDistrict(districtBox, city, keepValue) {
+            var sel = districtBox.querySelector('select');
+            var input = districtBox.querySelector('.combo-input');
+            if (!sel) return;
+            var current = keepValue ? sel.value : '';
+
+            // 保留第一个占位 option，清掉其余
+            while (sel.options.length > 1) {
+                sel.remove(1);
+            }
+            sel.options[0].text = city ? '请选择区县' : '请先选择城市';
+
+            var list = (MAP[city] || []).slice();
+            // 编辑态：当前值即使已不在候选里（活码被删）也保留，避免误清空
+            if (current && list.indexOf(current) < 0) {
+                list.unshift(current);
+            }
+            list.forEach(function(d) {
+                var o = document.createElement('option');
+                o.value = d;
+                o.textContent = d;
+                sel.appendChild(o);
+            });
+
+            if (keepValue && current) {
+                sel.value = current;
+                if (input) input.value = current;
+            } else {
+                sel.value = '';
+                if (input) input.value = '';
+            }
+        }
+
+        document.querySelectorAll('.region-city-combo').forEach(function(cityBox) {
+            var row = cityBox.closest('.row');
+            if (!row) return;
+            var districtBox = row.querySelector('.region-district-combo');
+            if (!districtBox) return;
+            var citySel = cityBox.querySelector('select');
+            if (!citySel) return;
+
+            // 初始：编辑模态框按当前城市过滤；新增模态框城市为空 → 区县清空
+            fillDistrict(districtBox, citySel.value, true);
+
+            citySel.addEventListener('change', function() {
+                fillDistrict(districtBox, citySel.value, false);
             });
         });
     })();

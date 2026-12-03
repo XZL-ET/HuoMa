@@ -34,6 +34,7 @@ class RegionWelcomeConfigServiceSaveTest {
 
     private static final String CITY = "佛山市";
     private static final String DISTRICT = "禅城区";
+    private static final String APPID = "wx1234567890abcdef";
 
     @Mock private RegionWelcomeConfigRepository repo;
     @Mock private FileStorageService storage;
@@ -56,7 +57,7 @@ class RegionWelcomeConfigServiceSaveTest {
 
     private static RegionWelcomeConfigService.ConfigForm form() {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, "卡片", null, null);
+            CITY, DISTRICT, "您好", null, null, null, null, null);
     }
 
     private static RegionWelcomeConfigService.ConfigForm form(String title) {
@@ -66,7 +67,7 @@ class RegionWelcomeConfigServiceSaveTest {
 
     private static RegionWelcomeConfigService.ConfigForm formWithCover(String title, MultipartFile cover) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, title, null, cover);
+            CITY, DISTRICT, "您好", APPID, "pages/x", title, null, cover);
     }
 
     // ==================== 校验 ====================
@@ -74,18 +75,62 @@ class RegionWelcomeConfigServiceSaveTest {
     @Test
     @DisplayName("create — trim 城市/区县/文本且 enabled 默认 true")
     void createTrimsFieldsAndDefaultsEnabledTrue() {
+        when(storage.storeWithKey(any(), eq("mp-covers")))
+            .thenReturn(new FileStorageService.StoredImage("http://x/c.jpg", "mp-covers/c.jpg"));
+        when(storage.readBytesByKey("mp-covers/c.jpg")).thenReturn("img".getBytes());
+        when(wecomApi.uploadMediaImage(any(), any())).thenReturn("M");
         var form = new RegionWelcomeConfigService.ConfigForm(
-            " 佛山市 ", " 禅城区 ", " 你好 ", null, null, " 卡片 ", null, null);
+            " 佛山市 ", " 禅城区 ", " 你好 ",
+            " " + APPID + " ", " pages/x ", " 卡片 ", null, jpgCover("c.jpg"));
 
         var result = service.create(form);
 
         assertEquals("佛山市", result.config().getRegionCity());
         assertEquals("禅城区", result.config().getRegionDistrict());
         assertEquals("你好", result.config().getWelcomeText());
+        assertEquals(APPID, result.config().getMpAppid());
+        assertEquals("pages/x", result.config().getMpPage());
         assertEquals("卡片", result.config().getMpTitle());
         assertTrue(result.config().getEnabled());
         assertFalse(result.mediaUploadFailed());
         verify(repo).existsByRegionCityAndRegionDistrict("佛山市", "禅城区");
+    }
+
+    @Test
+    @DisplayName("create — 卡字段只填部分时拒绝")
+    void partialMiniProgramFieldsRejected() {
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, null, "卡片", null, jpgCover("a.jpg"));
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
+
+        assertTrue(ex.getMessage().contains("同时填写"));
+        verify(repo, never()).save(any());
+        verify(storage, never()).storeWithKey(any(), any());
+    }
+
+    @Test
+    @DisplayName("create — 卡字段齐全但无封面时拒绝")
+    void cardFieldsWithoutCoverRejected() {
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", null, null);
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
+
+        assertTrue(ex.getMessage().contains("封面"));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("create — 纯文字配置(卡字段全空)允许，不要求封面")
+    void textOnlyConfigAllowed() {
+        var result = service.create(form());
+
+        assertNull(result.config().getMpAppid());
+        assertNull(result.config().getMpPage());
+        assertNull(result.config().getMpTitle());
+        verify(repo).save(any());
+        verify(storage, never()).storeWithKey(any(), any());
     }
 
     @Test
@@ -174,7 +219,77 @@ class RegionWelcomeConfigServiceSaveTest {
         verify(repo, atLeastOnce()).save(any());
     }
 
+    @Test
+    @DisplayName("create — AppID 格式不合法时拒绝")
+    void invalidAppIdFormatRejected() {
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", "wx-app", "pages/x", "卡片", null, null);
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
+
+        assertTrue(ex.getMessage().contains("AppID"));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("create — 停用配置允许卡字段不完整")
+    void createDisabledAllowsPartialMiniProgramFields() {
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null);
+
+        var result = service.create(form);
+
+        assertFalse(result.config().getEnabled());
+        verify(repo).save(any());
+    }
+
     // ==================== 编辑 ====================
+
+    @Test
+    @DisplayName("update — 启用状态卡字段只填部分时拒绝")
+    void updatePartialMiniProgramFieldsRejected() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, null, "卡片", true, jpgCover("a.jpg"));
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
+
+        assertTrue(ex.getMessage().contains("同时填写"));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update — 启用且无可用封面时拒绝配卡")
+    void updateCardWithoutAnyCoverRejected() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", true, null);
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
+
+        assertTrue(ex.getMessage().contains("封面"));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update — 停用配置允许卡字段不完整")
+    void updateDisabledAllowsPartialMiniProgramFields() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true)
+            .mpCoverKey("mp-covers/old.jpg").build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null);
+
+        var result = service.update(1L, form);
+
+        assertFalse(result.config().getEnabled());
+        verify(repo).save(any());
+    }
 
     @Test
     @DisplayName("update — 未换封面不重传素材且保留原封面/media")
@@ -188,7 +303,7 @@ class RegionWelcomeConfigServiceSaveTest {
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
 
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "新文案", "wx-app", "pages/x", "新标题", true, null);
+            CITY, DISTRICT, "新文案", APPID, "pages/x", "新标题", true, null);
         var result = service.update(1L, form);
 
         assertFalse(result.mediaUploadFailed());

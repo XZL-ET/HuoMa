@@ -156,6 +156,20 @@ public interface QrCodeRepository extends JpaRepository<QrCode, Long> {
     List<String> findDistinctRegionDistrict();
 
     /**
+     * 获取所有实际存在的「城市 + 区县」组合（去重、按城市再区县排序）。
+     * <p>
+     * 用于地区欢迎语配置页的「城市 → 区县」联动下拉：区县候选只包含该城市下真实存在的门店单元，
+     * 避免用户跨市选错。每个元素为 {@code Object[]{regionCity, regionDistrict}}。
+     * </p>
+     *
+     * @return 排重后的 (城市, 区县) 组合列表
+     */
+    @Query("SELECT DISTINCT q.regionCity, q.regionDistrict FROM QrCode q "
+         + "WHERE q.regionCity IS NOT NULL AND q.regionDistrict IS NOT NULL "
+         + "ORDER BY q.regionCity, q.regionDistrict")
+    List<Object[]> findDistinctCityDistrictPairs();
+
+    /**
      * 获取所有已使用的学校名称列表（去重、排序）。
      *
      * @return 排重后的学校名称列表，按字母序升序排列

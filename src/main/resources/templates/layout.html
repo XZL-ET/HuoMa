@@ -72,6 +72,7 @@
                         <div class="dropdown-menu">
                             <a class="dropdown-item" href="/customers">客户管理</a>
                             <a class="dropdown-item" href="/admin/form-templates">表单模板</a>
+                            <a class="dropdown-item" href="/admin/region-welcome">地区欢迎语</a>
                         </div>
                     </div>
                     <!-- 数据分析 -->
@@ -109,7 +110,6 @@
                                    role="button" aria-expanded="false">系统设置</a>
                                 <div class="dropdown-menu">
                                     <a class="dropdown-item" href="/admin/system-config">系统配置</a>
-                                    <a class="dropdown-item" href="/admin/region-welcome">地区欢迎语</a>
                                     <a class="dropdown-item" href="/users">用户管理</a>
                                 </div>
                             </div>
@@ -231,10 +231,14 @@
             var dropdown = box.querySelector('.combo-dropdown');
             if (!input || !select || !dropdown) return;
 
-            var options = [];
-            select.querySelectorAll('option').forEach(function(opt) {
-                if (opt.value) options.push({value: opt.value, text: opt.textContent.trim()});
-            });
+            // 每次展开时重新读取 <option>，以便页面动态改写选项（如城市→区县联动）后能生效
+            function readOptions() {
+                var list = [];
+                select.querySelectorAll('option').forEach(function(opt) {
+                    if (opt.value) list.push({value: opt.value, text: opt.textContent.trim()});
+                });
+                return list;
+            }
 
             var activeIdx = -1;
 
@@ -245,6 +249,7 @@
             }
 
             function render(filterText) {
+                var options = readOptions();
                 var q = (filterText || '').toLowerCase();
                 var matches = options.filter(function(o) {
                     return !q || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q);
@@ -262,6 +267,8 @@
                             e.preventDefault();
                             select.value = o.value;
                             input.value = o.text;
+                            // 通知外部监听者（如城市→区县联动）
+                            select.dispatchEvent(new Event('change', {bubbles: true}));
                             dropdown.style.display = 'none';
                             box.classList.remove('open');
                         });
@@ -324,7 +331,7 @@
                 setTimeout(function() {
                     dropdown.style.display = 'none';
                     box.classList.remove('open');
-                    var matched = options.find(function(o) { return o.text === input.value; });
+                    var matched = readOptions().find(function(o) { return o.text === input.value; });
                     if (!matched) {
                         var selOpt = select.options[select.selectedIndex];
                         input.value = selOpt && selOpt.value ? selOpt.textContent.trim() : '';

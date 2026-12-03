@@ -99,9 +99,9 @@ public class RegionWelcomeConfigService {
 
     public SaveResult create(ConfigForm rawForm) {
         ConfigForm form = normalize(rawForm);
-        validateForCreate(form);
-
         Boolean enabled = form.enabled() == null ? Boolean.TRUE : form.enabled();
+        validateForCreate(form, enabled);
+
         RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
             .regionCity(form.regionCity())
             .regionDistrict(form.regionDistrict())
@@ -127,9 +127,10 @@ public class RegionWelcomeConfigService {
 
     public SaveResult update(Long id, ConfigForm rawForm) {
         ConfigForm form = normalize(rawForm);
-        validateForUpdate(id, form);
-
         RegionWelcomeConfig cfg = get(id);
+        boolean effectiveEnabled = form.enabled() != null
+            ? form.enabled() : Boolean.TRUE.equals(cfg.getEnabled());
+        validateForUpdate(id, form, cfg, effectiveEnabled);
 
         boolean hasNewCover = hasCover(form.cover());
         String oldCoverKey = null;
@@ -293,6 +294,23 @@ public class RegionWelcomeConfigService {
             || hasText(cfg.getMpPicMediaId());
     }
 
+    /**
+     * 列表提示用：已启用但卡字段填了却没填全，或三项齐全却无封面 —— 这类配置发送时必被跳过。
+     * 停用配置不发送卡片，不提示。
+     */
+    public boolean cardConfigIncomplete(RegionWelcomeConfig cfg) {
+        if (cfg == null || !Boolean.TRUE.equals(cfg.getEnabled())) {
+            return false;
+        }
+        int filled = (hasText(cfg.getMpAppid()) ? 1 : 0)
+            + (hasText(cfg.getMpPage()) ? 1 : 0)
+            + (hasText(cfg.getMpTitle()) ? 1 : 0);
+        if (filled > 0 && filled < 3) {
+            return true;
+        }
+        return filled == 3 && !hasText(cfg.getMpCoverKey());
+    }
+
     // ==================== 素材状态 ====================
 
     /**
@@ -331,6 +349,9 @@ public class RegionWelcomeConfigService {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime threshold = now.minus(MEDIA_WARM_AGE);
         for (RegionWelcomeConfig cfg : repository.findByEnabledTrue()) {
+            if (!cardIntended(cfg)) {
+                continue; // 纯文字配置即使残留封面也不保温
+            }
             if (!hasText(cfg.getMpCoverKey())) {
                 continue;
             }
@@ -386,16 +407,18 @@ public class RegionWelcomeConfigService {
 
     // ==================== 校验 ====================
 
-    private void validateForCreate(ConfigForm form) {
+    private void validateForCreate(ConfigForm form, boolean enabled) {
         validateRequired(form);
         if (repository.existsByRegionCityAndRegionDistrict(form.regionCity(), form.regionDistrict())) {
             throw new IllegalArgumentException("该区县已存在配置");
         }
         validateText(form);
         validateCover(form.cover());
+        validateMiniProgramGroup(form, false, enabled);
     }
 
-    private void validateForUpdate(Long id, ConfigForm form) {
+    private void validateForUpdate(Long id, ConfigForm form, RegionWelcomeConfig existing,
+                                   boolean effectiveEnabled) {
         validateRequired(form);
         if (repository.existsByRegionCityAndRegionDistrictAndIdNot(
                 form.regionCity(), form.regionDistrict(), id)) {
@@ -403,11 +426,40 @@ public class RegionWelcomeConfigService {
         }
         validateText(form);
         validateCover(form.cover());
+        validateMiniProgramGroup(form, hasText(existing.getMpCoverKey()), effectiveEnabled);
     }
 
     private void validateRequired(ConfigForm form) {
         if (!hasText(form.regionCity()) || !hasText(form.regionDistrict())) {
             throw new IllegalArgumentException("城市和区县不能为空");
+        }
+    }
+
+    /**
+     * 小程序卡三字段（AppID / 标题 / 页面路径）采用「要么全空、要么全填」：
+     * 全空视为纯文字覆盖；只填部分会导致发送时整张卡被静默跳过，故直接拒绝。
+     * 停用配置不发送小程序卡，因此允许暂存不完整字段，方便紧急关停。
+     * 配卡时还必须能拿到封面：新建须本次上传，编辑可沿用已有封面。
+     */
+    private void validateMiniProgramGroup(ConfigForm form, boolean hasExistingCover, boolean enabled) {
+        if (!enabled) {
+            return;
+        }
+        boolean appid = hasText(form.mpAppid());
+        boolean page = hasText(form.mpPage());
+        boolean title = hasText(form.mpTitle());
+        if (!appid && !page && !title) {
+            return;
+        }
+        if (!appid || !page || !title) {
+            throw new IllegalArgumentException(
+                "配小程序卡时，AppID、标题、页面路径必须同时填写；若只覆盖欢迎语，请将三项都留空");
+        }
+        if (!form.mpAppid().matches("wx[0-9A-Za-z]{16}")) {
+            throw new IllegalArgumentException("小程序 AppID 格式不正确（应为 wx 开头的 18 位字符）");
+        }
+        if (!hasCover(form.cover()) && !hasExistingCover) {
+            throw new IllegalArgumentException("配小程序卡时必须上传封面图");
         }
     }
 

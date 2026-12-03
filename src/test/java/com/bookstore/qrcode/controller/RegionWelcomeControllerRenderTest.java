@@ -20,8 +20,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,13 +66,17 @@ class RegionWelcomeControllerRenderTest {
         when(service.findAll()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(List.of("佛山市"));
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(List.of("禅城区"));
+        when(qrCodeRepo.findDistinctCityDistrictPairs())
+            .thenReturn(Collections.singletonList(new Object[]{"佛山市", "禅城区"}));
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
             .andExpect(view().name("admin/region-welcome"))
             .andExpect(model().attribute("configs", Collections.emptyList()))
             .andExpect(model().attribute("cities", List.of("佛山市")))
-            .andExpect(model().attribute("districts", List.of("禅城区")));
+            .andExpect(model().attribute("districts", List.of("禅城区")))
+            .andExpect(model().attribute("cityDistricts",
+                Map.of("佛山市", List.of("禅城区"))));
     }
 
     @Test
@@ -90,6 +96,7 @@ class RegionWelcomeControllerRenderTest {
         when(service.mediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.VALID);
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
+        when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
@@ -214,6 +221,30 @@ class RegionWelcomeControllerRenderTest {
             .andExpect(redirectedUrl("/admin/region-welcome"));
 
         verify(service).update(eq(7L), any());
+    }
+
+    @Test
+    @DisplayName("配置不完整时显示提示，且无封面不显示重新上传")
+    void incompleteConfigShowsBadgeAndHidesReupload() throws Exception {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(12L)
+            .regionCity("佛山市")
+            .regionDistrict("禅城区")
+            .mpAppid("wx1234567890abcdef")
+            .mpTitle("卡片")
+            .enabled(true)
+            .build();
+        when(service.findAll()).thenReturn(List.of(cfg));
+        when(service.mediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.MISSING);
+        when(service.cardConfigIncomplete(cfg)).thenReturn(true);
+        when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
+        when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
+        when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
+
+        mockMvc.perform(get("/admin/region-welcome"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("配置不完整")))
+            .andExpect(content().string(not(containsString("🔄 重新上传封面"))));
     }
 
     @Test

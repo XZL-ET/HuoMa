@@ -15,7 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 管理后台：地区欢迎语与小程序卡配置页面。
@@ -36,21 +39,36 @@ public class RegionWelcomeController {
     private final QrCodeRepository qrCodeRepo;
 
     /**
-     * 列表行：配置实体 + 素材新鲜度状态，供模板渲染徽章。
+     * 列表行：配置实体 + 素材新鲜度状态 + 卡配置是否不完整，供模板渲染徽章。
      */
-    public record Row(RegionWelcomeConfig config, RegionWelcomeConfigService.MediaStatus status) {}
+    public record Row(RegionWelcomeConfig config, RegionWelcomeConfigService.MediaStatus status,
+                      boolean cardIncomplete) {}
 
     @GetMapping
     public String list(Model model) {
         List<Row> configs = service.findAll().stream()
-            .map(c -> new Row(c, service.mediaStatus(c)))
+            .map(c -> new Row(c, service.mediaStatus(c), service.cardConfigIncomplete(c)))
             .toList();
         List<String> cities = qrCodeRepo.findDistinctRegionCity();
         List<String> districts = qrCodeRepo.findDistinctRegionDistrict();
 
+        // 城市 → 该城市下实际存在的门店单元（区县），供前端联动过滤
+        Map<String, List<String>> cityDistricts = new LinkedHashMap<>();
+        List<Object[]> pairs = qrCodeRepo.findDistinctCityDistrictPairs();
+        if (pairs != null) {
+            for (Object[] pair : pairs) {
+                if (pair == null || pair.length < 2 || pair[0] == null || pair[1] == null) {
+                    continue;
+                }
+                cityDistricts.computeIfAbsent((String) pair[0], k -> new ArrayList<>())
+                    .add((String) pair[1]);
+            }
+        }
+
         model.addAttribute("configs", configs);
         model.addAttribute("cities", cities);
         model.addAttribute("districts", districts);
+        model.addAttribute("cityDistricts", cityDistricts);
         return "admin/region-welcome";
     }
 
