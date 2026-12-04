@@ -38,6 +38,14 @@ public class SchoolSelectionService {
         "幼儿园", List.of("小班", "中班", "大班")
     );
 
+    /** 学段展开的固定顺序，保证年级顺序稳定（幼儿园→小学→初中→高中）。 */
+    public static final List<String> STAGE_ORDER = List.of("幼儿园", "小学", "初中", "高中");
+
+    /** 无分类兜底：不含幼儿园的 12 年级全集（小学 6 + 初中 3 + 高中 3）。 */
+    public static final List<String> ALL_GRADES = List.of(
+        "一年级", "二年级", "三年级", "四年级", "五年级", "六年级",
+        "七年级", "八年级", "九年级", "高一", "高二", "高三");
+
     public boolean isCountyCode(QrCode qr) {
         return qr != null && qr.getSchoolId() != null
             && qr.getSchoolId().startsWith(COUNTY_PREFIX);
@@ -81,6 +89,35 @@ public class SchoolSelectionService {
     public List<String> listGrades(String categoryName) {
         if (categoryName == null) return List.of();
         return GRADE_MAP.getOrDefault(categoryName, List.of());
+    }
+
+    /**
+     * 按学校解析年级选项：取学校分类的 {@code grade_stages}（逗号分隔学段）按固定顺序展开；
+     * 无学校、无分类、分类未配置学段或学段无法识别时返回 12 年级全集。
+     */
+    public List<String> listGradesForSchool(String schoolId) {
+        if (schoolId == null || schoolId.isBlank()) return ALL_GRADES;
+        School school = schoolRepo.findBySchoolIdAndDeletedFalse(schoolId).orElse(null);
+        if (school == null || school.getCategoryId() == null) return ALL_GRADES;
+        SchoolCategory category = categoryRepo.findById(school.getCategoryId()).orElse(null);
+        if (category == null || category.getGradeStages() == null || category.getGradeStages().isBlank()) {
+            return ALL_GRADES;
+        }
+        List<String> grades = expandGradeStages(category.getGradeStages());
+        return grades.isEmpty() ? ALL_GRADES : grades;
+    }
+
+    /** 把逗号分隔的学段按固定顺序展开为年级；无法识别的学段忽略。 */
+    public static List<String> expandGradeStages(String gradeStages) {
+        if (gradeStages == null || gradeStages.isBlank()) return List.of();
+        Set<String> stages = new HashSet<>();
+        for (String stage : gradeStages.split(",")) {
+            stages.add(stage.trim());
+        }
+        return STAGE_ORDER.stream()
+            .filter(stages::contains)
+            .flatMap(s -> GRADE_MAP.getOrDefault(s, List.of()).stream())
+            .toList();
     }
 
     public record SchoolOption(String schoolId, String schoolName) {}

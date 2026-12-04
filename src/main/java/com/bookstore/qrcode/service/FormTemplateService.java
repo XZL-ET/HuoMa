@@ -21,10 +21,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 @Slf4j
 @Service
@@ -230,24 +228,18 @@ public class FormTemplateService {
             && qr.getSchoolId().startsWith(SchoolSelectionService.COUNTY_PREFIX);
     }
 
-    /** 学段展开的固定顺序，保证年级顺序稳定（幼儿园→小学→初中→高中） */
-    private static final List<String> STAGE_ORDER = List.of("幼儿园", "小学", "初中", "高中");
-
     /**
      * 图片版模式：按活码绑定学校分类的 grade_stages（逗号分隔学段）解析年级选项，
      * 按固定顺序展开成年级；未配置学段/无分类返回全部年级。
+     * 学段展开复用 {@link SchoolSelectionService#expandGradeStages(String)}，避免两处规则漂移。
      */
     public List<String> resolveImageGradeOptions(QrCode qr) {
         if (qr != null && qr.getSchoolId() != null) {
             School school = schoolRepo.findBySchoolIdAndDeletedFalse(qr.getSchoolId()).orElse(null);
             if (school != null && school.getCategoryId() != null) {
                 SchoolCategory cat = categoryRepo.findById(school.getCategoryId()).orElse(null);
-                if (cat != null && cat.getGradeStages() != null && !cat.getGradeStages().isBlank()) {
-                    Set<String> stages = new HashSet<>(List.of(cat.getGradeStages().split(",")));
-                    List<String> grades = STAGE_ORDER.stream()
-                        .filter(stages::contains)
-                        .flatMap(s -> SchoolSelectionService.GRADE_MAP.get(s).stream())
-                        .toList();
+                if (cat != null) {
+                    List<String> grades = SchoolSelectionService.expandGradeStages(cat.getGradeStages());
                     if (!grades.isEmpty()) return grades;
                 }
             }

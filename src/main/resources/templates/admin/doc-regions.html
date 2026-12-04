@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(title='地区文书配置', content=~{::main})}">
+<main>
+<div class="card p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h5 class="mb-1">📝 地区文书配置</h5>
+            <div class="form-text mb-0">
+                按「市 + 区县」绑定文书模板并维护地区变量：政策正文、教育局监督电话、教辅目录 PDF。
+                区县与活码门店单元同粒度；无配置或停用该地区不启用文书表单。
+            </div>
+        </div>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createModal">
+            ➕ 新增地区配置
+        </button>
+    </div>
+
+    <div th:if="${rows.isEmpty()}" class="text-muted text-center py-4">
+        暂无地区配置，点击「新增地区配置」创建
+    </div>
+
+    <div class="table-responsive" th:if="${!rows.isEmpty()}">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>城市 / 区县</th>
+                    <th>绑定模板</th>
+                    <th>启用</th>
+                    <th>地区变量</th>
+                    <th>更新时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr th:each="row : ${rows}">
+                    <td>
+                        <strong th:text="${row.config.regionCity + ' / ' + row.config.regionDistrict}"></strong>
+                    </td>
+                    <td th:text="${row.templateName != null ? row.templateName : '（模板不存在）'}"></td>
+                    <td>
+                        <span class="badge"
+                              th:classappend="${row.config.enabled ? 'bg-success' : 'bg-secondary'}"
+                              th:text="${row.config.enabled ? '启用' : '停用'}"></span>
+                    </td>
+                    <td>
+                        <div th:each="v : ${row.vars}" class="small">
+                            <span class="text-muted" th:text="${v.label} + '：'"></span>
+                            <span th:if="${v.kind == 'FILE'}">
+                                <a th:if="${v.fileUrl != null}" th:href="${v.fileUrl}" target="_blank">查看文件</a>
+                                <span th:if="${v.fileUrl == null}" class="text-danger">未上传</span>
+                            </span>
+                            <span th:if="${v.kind != 'FILE'}"
+                                  th:text="${v.textValue != null and !v.textValue.isBlank() ? #strings.abbreviate(v.textValue, 40) : '（空）'}"></span>
+                        </div>
+                        <div class="small text-warning" th:if="${!row.unusedKeys.isEmpty()}">
+                            未使用变量：
+                            <span th:each="k : ${row.unusedKeys}" th:text="${k + ' '}"
+                                  class="badge bg-warning text-dark me-1"></span>
+                        </div>
+                    </td>
+                    <td class="text-muted small"
+                        th:text="${row.config.updatedAt != null ? #temporals.format(row.config.updatedAt, 'yyyy-MM-dd HH:mm') : '—'}"></td>
+                    <td class="text-nowrap">
+                        <button class="btn btn-sm btn-outline-secondary me-1" data-bs-toggle="modal"
+                                th:attr="data-bs-target='#editModal-' + ${row.config.id}">✏️ 编辑</button>
+                        <form th:if="${!row.fileVars.isEmpty()}"
+                              th:action="@{/admin/doc-regions/{id}/upload-variable(id=${row.config.id})}"
+                              method="post" enctype="multipart/form-data"
+                              class="d-inline-flex align-items-center gap-1 me-1">
+                            <select name="key" class="form-select form-select-sm" style="width:auto">
+                                <option th:each="v : ${row.fileVars}" th:value="${v.key}"
+                                        th:text="${v.label}"></option>
+                            </select>
+                            <input type="file" name="file" class="form-control form-control-sm"
+                                   accept=".pdf" style="width:170px" required>
+                            <button class="btn btn-sm btn-outline-primary">上传</button>
+                        </form>
+                        <form th:action="@{/admin/doc-regions/{id}/delete(id=${row.config.id})}"
+                              method="post" class="d-inline"
+                              onsubmit="return confirm('确认删除该地区配置？停用或删除只影响之后的扫码，不影响历史提交。')">
+                            <button class="btn btn-sm btn-outline-danger">🗑️ 删除</button>
+                        </form>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 新增地区配置 -->
+<div class="modal fade" id="createModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form th:action="@{/admin/doc-regions/create}" method="post"
+              class="modal-content region-config-form" id="createForm">
+            <div class="modal-header">
+                <h5 class="modal-title">新增地区文书配置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">城市</label>
+                        <select name="regionCity" class="form-select region-city-select" required>
+                            <option value="">请选择城市</option>
+                            <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"></option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">区县</label>
+                        <select name="regionDistrict" class="form-select region-district-select" required>
+                            <option value="">请先选择城市</option>
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">绑定模板</label>
+                        <select name="templateId" class="form-select region-template-select" required>
+                            <option value="">请选择文书模板</option>
+                            <option th:each="t : ${templates}" th:value="${t.id}" th:text="${t.name}"></option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input type="checkbox" name="enabled" value="true"
+                                   class="form-check-input" checked>
+                            <label class="form-check-label">启用该配置</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="var-inputs"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary">确认新增</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 每行编辑 -->
+<div th:each="row : ${rows}">
+    <div class="modal fade" th:id="'editModal-' + ${row.config.id}" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <form th:action="@{/admin/doc-regions/{id}/update(id=${row.config.id})}"
+                  method="post" class="modal-content region-config-form"
+                  th:attr="data-values=${row.valuesJson}">
+                <div class="modal-header">
+                    <h5 class="modal-title"
+                        th:text="'编辑地区配置 — ' + ${row.config.regionCity} + ' / ' + ${row.config.regionDistrict}"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">城市</label>
+                            <select name="regionCity" class="form-select region-city-select" required>
+                                <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"
+                                        th:selected="${c == row.config.regionCity}"></option>
+                                <option th:if="${!cities.contains(row.config.regionCity)}"
+                                        th:value="${row.config.regionCity}"
+                                        th:text="${row.config.regionCity}" th:selected="true"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">区县</label>
+                            <select name="regionDistrict" class="form-select region-district-select" required
+                                    th:attr="data-current=${row.config.regionDistrict}">
+                                <option th:value="${row.config.regionDistrict}"
+                                        th:text="${row.config.regionDistrict}" th:selected="true"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">绑定模板</label>
+                            <select name="templateId" class="form-select region-template-select" required>
+                                <option th:each="t : ${templates}" th:value="${t.id}" th:text="${t.name}"
+                                        th:selected="${t.id == row.config.templateId}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <div class="form-check">
+                                <input type="checkbox" name="enabled" value="true"
+                                       class="form-check-input" th:checked="${row.config.enabled}">
+                                <label class="form-check-label">启用该配置</label>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <div class="var-inputs"></div>
+                        </div>
+                        <div class="col-12" th:if="${!row.unusedKeys.isEmpty()}">
+                            <div class="alert alert-warning py-2 mb-0 small">
+                                以下旧变量已不在当前模板中，原值会保留但不再生效（「未使用变量」），
+                                如需清理请在上传/保存后联系开发处理：
+                                <span th:each="k : ${row.unusedKeys}" th:text="${k + ' '}"
+                                      class="badge bg-warning text-dark me-1"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">确认更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 学校监督电话 -->
+<div class="card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h5 class="mb-1">☎️ 学校监督电话</h5>
+            <div class="form-text mb-0">
+                按市/区县列出该地区全部未删除学校，填写后批量保存；留空保存将删除该学校的电话记录。
+                缺失时家长页与 PDF 显示「—」。
+            </div>
+        </div>
+        <form method="get" th:action="@{/admin/doc-regions}" class="d-flex align-items-center gap-2">
+            <select name="city" class="form-select form-select-sm phone-city-select" style="width:auto">
+                <option value="">市州</option>
+                <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"
+                        th:selected="${c == phoneCity}"></option>
+            </select>
+            <select name="district" class="form-select form-select-sm phone-district-select"
+                    style="width:auto" th:attr="data-current=${phoneDistrict}">
+                <option value="">区县</option>
+            </select>
+            <button class="btn btn-outline-secondary btn-sm">查询</button>
+        </form>
+    </div>
+
+    <div th:if="${phoneCity != null and phoneDistrict != null}">
+        <div class="alert alert-info py-2" th:if="${missingPhoneCount > 0}"
+             th:text="'该地区仍有 ' + ${missingPhoneCount} + ' 所学校未填写监督电话'"></div>
+        <div class="alert alert-success py-2" th:if="${missingPhoneCount == 0}">
+            该地区学校监督电话已全部填写
+        </div>
+
+        <div th:if="${phoneSchools.isEmpty()}" class="text-muted text-center py-3">
+            该市/区县下暂无未删除学校
+        </div>
+
+        <form th:if="${!phoneSchools.isEmpty()}"
+              th:action="@{/admin/doc-regions/school-phones}" method="post">
+            <input type="hidden" name="city" th:value="${phoneCity}">
+            <input type="hidden" name="district" th:value="${phoneDistrict}">
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-3">
+                    <thead class="table-light">
+                    <tr>
+                        <th>学校 ID</th>
+                        <th>学校名称</th>
+                        <th style="width:260px">监督电话</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="s : ${phoneSchools}">
+                        <td class="text-muted small" th:text="${s.schoolId}"></td>
+                        <td th:text="${s.schoolName}"></td>
+                        <td>
+                            <input type="hidden" name="schoolId" th:value="${s.schoolId}">
+                            <input type="text" name="phone" class="form-control form-control-sm"
+                                   maxlength="32" placeholder="留空则不设置"
+                                   th:value="${phoneMap.get(s.schoolId)}">
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <button class="btn btn-primary btn-sm">批量保存监督电话</button>
+        </form>
+    </div>
+    <div th:if="${phoneCity == null or phoneDistrict == null}" class="text-muted text-center py-3">
+        选择市州与区县后查看并维护学校监督电话
+    </div>
+</div>
+
+<script th:inline="javascript">
+    var DOC_TEMPLATES = JSON.parse(/*[[${templatesJson}]]*/ '[]');
+    window.DOC_CITY_DISTRICTS = /*[[${cityDistricts}]]*/ {};
+</script>
+<script>
+(function () {
+    var MAP = window.DOC_CITY_DISTRICTS || {};
+
+    function escapeHtml(text) {
+        var div = document.createElement('div');
+        div.textContent = text == null ? '' : text;
+        return div.innerHTML;
+    }
+
+    // 区县候选按城市过滤；编辑态保留当前值
+    function fillDistricts(form) {
+        var citySel = form.querySelector('.region-city-select');
+        var distSel = form.querySelector('.region-district-select');
+        if (!citySel || !distSel) return;
+        var city = citySel.value;
+        var current = distSel.getAttribute('data-current') || '';
+        var list = (MAP[city] || []).slice();
+        if (current && list.indexOf(current) < 0) list.unshift(current);
+        distSel.innerHTML = '';
+        var placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = city ? '请选择区县' : '请先选择城市';
+        distSel.appendChild(placeholder);
+        list.forEach(function (d) {
+            var o = document.createElement('option');
+            o.value = d;
+            o.textContent = d;
+            if (d === current) o.selected = true;
+            distSel.appendChild(o);
+        });
+    }
+
+    function currentValues(form) {
+        var values = {};
+        try { values = JSON.parse(form.getAttribute('data-values') || '{}') || {}; } catch (e) { }
+        form.querySelectorAll('.var-inputs [name^="var_"]').forEach(function (el) {
+            values[el.name.substring(4)] = el.value;
+        });
+        return values;
+    }
+
+    // 按所选模板动态渲染文本/电话变量；文件变量提示走上传区
+    function renderVars(form) {
+        var templateSel = form.querySelector('.region-template-select');
+        var container = form.querySelector('.var-inputs');
+        if (!templateSel || !container) return;
+        var template = DOC_TEMPLATES.filter(function (t) {
+            return String(t.id) === String(templateSel.value);
+        })[0];
+        var values = currentValues(form);
+        container.innerHTML = '';
+        if (!template) {
+            container.innerHTML = '<div class="form-text">请先选择模板，再填写地区变量</div>';
+            return;
+        }
+        if (!template.variables || !template.variables.length) {
+            container.innerHTML = '<div class="form-text">该模板未声明地区变量</div>';
+            return;
+        }
+        template.variables.forEach(function (v) {
+            var wrap = document.createElement('div');
+            wrap.className = 'mb-3';
+            var label = document.createElement('label');
+            label.className = 'form-label';
+            label.textContent = v.label || v.key;
+            wrap.appendChild(label);
+
+            if (v.kind === 'FILE') {
+                var info = document.createElement('div');
+                info.className = 'form-text';
+                var existing = values[v.key] && values[v.key].url;
+                info.innerHTML = existing
+                    ? '当前文件：<a href="' + escapeHtml(existing) + '" target="_blank">查看</a>；如需替换请保存后用列表行的「上传」按钮。'
+                    : '保存后请在列表行用「上传」按钮上传 PDF。';
+                wrap.appendChild(info);
+                container.appendChild(wrap);
+                return;
+            }
+
+            var input;
+            if (v.kind === 'TEXT') {
+                input = document.createElement('textarea');
+                input.rows = 3;
+            } else {
+                input = document.createElement('input');
+                input.type = 'text';
+            }
+            input.className = 'form-control';
+            input.name = 'var_' + v.key;
+            input.value = typeof values[v.key] === 'string' ? values[v.key] : '';
+            wrap.appendChild(input);
+            container.appendChild(wrap);
+        });
+    }
+
+    document.querySelectorAll('.region-config-form').forEach(function (form) {
+        fillDistricts(form);
+        renderVars(form);
+        var citySel = form.querySelector('.region-city-select');
+        if (citySel) {
+            citySel.addEventListener('change', function () {
+                form.querySelector('.region-district-select').removeAttribute('data-current');
+                fillDistricts(form);
+            });
+        }
+        var templateSel = form.querySelector('.region-template-select');
+        if (templateSel) {
+            templateSel.addEventListener('change', function () { renderVars(form); });
+        }
+    });
+
+    // 学校电话筛选：城市变化重填区县
+    var phoneCity = document.querySelector('.phone-city-select');
+    var phoneDistrict = document.querySelector('.phone-district-select');
+    if (phoneCity && phoneDistrict) {
+        var current = phoneDistrict.getAttribute('data-current') || '';
+        var list = (MAP[phoneCity.value] || []).slice();
+        if (current && list.indexOf(current) < 0) list.unshift(current);
+        list.forEach(function (d) {
+            var o = document.createElement('option');
+            o.value = d;
+            o.textContent = d;
+            if (d === current) o.selected = true;
+            phoneDistrict.appendChild(o);
+        });
+        phoneCity.addEventListener('change', function () {
+            phoneDistrict.innerHTML = '<option value="">区县</option>';
+            (MAP[phoneCity.value] || []).forEach(function (d) {
+                var o = document.createElement('option');
+                o.value = d;
+                o.textContent = d;
+                phoneDistrict.appendChild(o);
+            });
+        });
+    }
+})();
+</script>
+</main>
+</html>
