@@ -104,6 +104,9 @@ app:
     rotation-lock-ttl-seconds: ${AGENT_ROTATION_LOCK_TTL:60}
   transfer:
     form-url: ${TRANSFER_FORM_URL:}
+  doc:
+    # 家长文书链接 HMAC 签名密钥；未配置时 DocLinkSigner 回退为随机密钥（重启失效且多节点不一致）
+    link-secret: ${DOC_LINK_SECRET:}
   base-url: ${APP_BASE_URL:https://huoma.gsxhsd.com}
   school-entry-url: ${SCHOOL_ENTRY_URL:}
   school-rate-limit:

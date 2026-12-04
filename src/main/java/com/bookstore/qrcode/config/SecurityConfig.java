@@ -82,6 +82,12 @@ public class SecurityConfig {
                         .requestMatchers("/admin/district-managers/**").hasRole("ADMIN")
                         // 地区欢迎语配置：仅 admin 可访问
                         .requestMatchers("/admin/region-welcome/**").hasRole("ADMIN")
+                        // 文书模板后台：仅 admin 可访问
+                        .requestMatchers("/admin/doc-templates/**").hasRole("ADMIN")
+                        // 地区文书配置与学校监督电话：仅 admin 可访问
+                        .requestMatchers("/admin/doc-regions/**").hasRole("ADMIN")
+                        // 文书统计与导出/作废：仅 admin 可访问
+                        .requestMatchers("/admin/doc-stats/**").hasRole("ADMIN")
                         // 学校自助查询：公开页面（由 SchoolRateLimitFilter 提供频控）
                         .requestMatchers("/s/**").permitAll()
                         // 学校管理后台：仅 admin 可访问
