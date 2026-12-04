@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public class FileStorageService {
 
     private static final Set<String> ALLOWED_EXT = Set.of("png", "jpg", "jpeg", "gif", "webp");
+    private static final Set<String> DOC_ALLOWED_EXT = Set.of("pdf", "png", "jpg", "jpeg");
 
     @Value("${oss.endpoint:}")
     private String ossEndpoint;
@@ -47,9 +49,18 @@ public class FileStorageService {
     private String gradeCoverDir;
     @Value("${upload.mp-covers-dir:./data/uploads/mp-covers}")
     private String mpCoverDir;
+    @Value("${upload.doc-pdf-dir:./data/uploads/doc-pdfs}")
+    private String docPdfDir;
+    @Value("${upload.doc-signature-dir:./data/uploads/doc-signatures}")
+    private String docSignatureDir;
+    @Value("${upload.doc-catalog-dir:./data/uploads/doc-catalogs}")
+    private String docCatalogDir;
 
     /** 存储结果：访问 URL 与存储键（{@code dirKey + "/" + filename}）。 */
     public record StoredImage(String url, String key) {}
+
+    /** 通用存储结果：访问 URL 与存储键（{@code dirKey + "/" + filename}）。 */
+    public record StoredFile(String url, String key) {}
 
     public boolean ossEnabled() {
         return hasText(ossEndpoint) && hasText(ossAccessKeyId)
@@ -72,26 +83,77 @@ public class FileStorageService {
      */
     public StoredImage storeWithKey(MultipartFile file, String dirKey) {
         if (file == null || file.isEmpty()) return null;
+        StoredFile stored = storeAny(file, dirKey, ALLOWED_EXT, "图片");
+        return new StoredImage(stored.url(), stored.key());
+    }
+
+    /**
+     * 存储运营上传的文书（目录 PDF 等），允许扩展名 {@code pdf/png/jpg/jpeg}。空文件返回 null。
+     *
+     * @param dirKey 逻辑目录：{@code "doc-pdfs"} / {@code "doc-signatures"} / {@code "doc-catalogs"}
+     */
+    public StoredFile storeDocument(MultipartFile file, String dirKey) {
+        if (file == null || file.isEmpty()) return null;
+        return storeAny(file, dirKey, DOC_ALLOWED_EXT, "文件");
+    }
+
+    /**
+     * 存储服务端生成的文件（签字 PNG、归档 PDF 等），允许扩展名 {@code pdf/png/jpg/jpeg}。
+     * 空字节返回 null。
+     *
+     * @param dirKey 逻辑目录：{@code "doc-pdfs"} / {@code "doc-signatures"} / {@code "doc-catalogs"}
+     * @param ext    文件扩展名（不含点）
+     */
+    public StoredFile storeGeneratedFile(byte[] bytes, String dirKey, String ext) {
+        if (bytes == null || bytes.length == 0) return null;
+        return storeBytes(bytes, dirKey, ext);
+    }
+
+    private StoredFile storeBytes(byte[] bytes, String dirKey, String ext) {
+        try {
+            String normalized = ext == null ? "" : ext.toLowerCase(Locale.ROOT);
+            if (!DOC_ALLOWED_EXT.contains(normalized)) {
+                throw new RuntimeException("不支持的文件格式: " + normalized);
+            }
+            String filename = UUID.randomUUID().toString().substring(0, 8) + "." + normalized;
+            String objectKey = dirKey + "/" + filename;
+            if (ossEnabled()) {
+                storeBytesToOss(bytes, objectKey);
+                String url = publicBaseUrl() + "/" + objectKey;
+                log.info("文件已上传 OSS: {}", url);
+                return new StoredFile(url, objectKey);
+            }
+            String url = storeBytesToLocal(bytes, dirKey, filename);
+            return new StoredFile(url, objectKey);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("生成文件存储失败", e);
+            throw new RuntimeException("生成文件存储失败: " + e.getMessage(), e);
+        }
+    }
+
+    private StoredFile storeAny(MultipartFile file, String dirKey, Set<String> allowedExt, String label) {
         try {
             String ext = extractExt(file.getOriginalFilename());
-            if (!ALLOWED_EXT.contains(ext)) {
-                throw new RuntimeException("不支持的图片格式: " + ext);
+            if (!allowedExt.contains(ext)) {
+                throw new RuntimeException("不支持的" + label + "格式: " + ext);
             }
             String filename = UUID.randomUUID().toString().substring(0, 8) + "." + ext;
             String objectKey = dirKey + "/" + filename;
             if (ossEnabled()) {
                 storeToOss(file, objectKey);
                 String url = publicBaseUrl() + "/" + objectKey;
-                log.info("图片已上传 OSS: {}", url);
-                return new StoredImage(url, objectKey);
+                log.info("文件已上传 OSS: {}", url);
+                return new StoredFile(url, objectKey);
             }
             String url = storeToLocal(file, dirKey, filename);
-            return new StoredImage(url, objectKey);
+            return new StoredFile(url, objectKey);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
-            log.error("图片上传失败", e);
-            throw new RuntimeException("图片上传失败: " + e.getMessage(), e);
+            log.error("文件上传失败", e);
+            throw new RuntimeException("文件上传失败: " + e.getMessage(), e);
         }
     }
 
@@ -162,6 +224,15 @@ public class FileStorageService {
         }
     }
 
+    private void storeBytesToOss(byte[] bytes, String objectKey) throws Exception {
+        OSS oss = buildClient();
+        try (InputStream in = new ByteArrayInputStream(bytes)) {
+            oss.putObject(ossBucket, objectKey, in);
+        } finally {
+            oss.shutdown();
+        }
+    }
+
     private byte[] readFromOss(String objectKey) throws Exception {
         OSS oss = buildClient();
         try {
@@ -198,6 +269,9 @@ public class FileStorageService {
     private String localDir(String dirKey) {
         if ("card-pics".equals(dirKey)) return cardPicDir;
         if ("mp-covers".equals(dirKey)) return mpCoverDir;
+        if ("doc-pdfs".equals(dirKey)) return docPdfDir;
+        if ("doc-signatures".equals(dirKey)) return docSignatureDir;
+        if ("doc-catalogs".equals(dirKey)) return docCatalogDir;
         return gradeCoverDir;
     }
 
@@ -220,7 +294,16 @@ public class FileStorageService {
         Files.createDirectories(dir);
         Path target = dir.resolve(filename);
         file.transferTo(target.toFile());
-        log.info("图片已保存本地: {}", target);
+        log.info("文件已保存本地: {}", target);
+        return "/uploads/" + dirKey + "/" + filename;
+    }
+
+    private String storeBytesToLocal(byte[] bytes, String dirKey, String filename) throws Exception {
+        Path dir = Path.of(localDir(dirKey)).toAbsolutePath().normalize();
+        Files.createDirectories(dir);
+        Path target = dir.resolve(filename);
+        Files.write(target, bytes);
+        log.info("生成文件已保存本地: {}", target);
         return "/uploads/" + dirKey + "/" + filename;
     }
 
