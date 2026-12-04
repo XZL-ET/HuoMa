@@ -6,6 +6,7 @@ import com.bookstore.qrcode.entity.DocSubmission;
 import com.bookstore.qrcode.repository.DocSubmissionRepository;
 import com.bookstore.qrcode.repository.EmployeeRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.service.DocExportService;
 import com.bookstore.qrcode.service.DocStatsService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -34,6 +36,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -48,6 +51,7 @@ class AdminDocStatsControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockBean private DocStatsService statsService;
+    @MockBean private DocExportService exportService;
     @MockBean private DocSubmissionRepository submissionRepo;
     @MockBean private QrCodeRepository qrCodeRepo;
     @MockBean private EmployeeRepository employeeRepo;
@@ -109,6 +113,34 @@ class AdminDocStatsControllerTest {
             .andExpect(content().string(containsString("href=\"/admin/doc-stats/export.zip\"")))
             .andExpect(content().string(not(containsString("export.xlsx?view="))))
             .andExpect(content().string(not(containsString("export.zip?view="))));
+    }
+
+    @Test
+    @DisplayName("GET export.xlsx 返回附件下载与正确类型")
+    void exportExcelReturnsAttachment() throws Exception {
+        stubResolveFilter();
+        when(statsService.summary(any())).thenReturn(List.of());
+        when(statsService.allDetails(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-stats/export.xlsx").param("city", "兰州市"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .andExpect(header().string("Content-Disposition",
+                startsWith("attachment; filename=\"doc-stats-")));
+    }
+
+    @Test
+    @DisplayName("GET export.zip 返回附件下载与正确类型")
+    void exportZipReturnsAttachment() throws Exception {
+        stubResolveFilter();
+        when(statsService.allDetails(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-stats/export.zip"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType("application/zip"))
+            .andExpect(header().string("Content-Disposition",
+                startsWith("attachment; filename=\"doc-submissions-")));
     }
 
     @Test

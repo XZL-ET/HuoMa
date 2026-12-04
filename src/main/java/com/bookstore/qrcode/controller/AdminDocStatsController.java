@@ -3,11 +3,14 @@ package com.bookstore.qrcode.controller;
 import com.bookstore.qrcode.dto.DocStatsFilter;
 import com.bookstore.qrcode.repository.DocSubmissionRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.service.DocExportService;
 import com.bookstore.qrcode.service.DocStatsService;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -18,9 +21,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,8 +52,14 @@ public class AdminDocStatsController {
 
     private static final int PAGE_SIZE = 30;
     private static final int DEFAULT_SUSPICIOUS_DAYS = 90;
+    private static final DateTimeFormatter EXPORT_FILE_DATE =
+        DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final String XLSX_CONTENT_TYPE =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String ZIP_CONTENT_TYPE = "application/zip";
 
     private final DocStatsService statsService;
+    private final DocExportService exportService;
     private final DocSubmissionRepository submissionRepo;
     private final QrCodeRepository qrCodeRepo;
 
@@ -130,6 +141,56 @@ public class AdminDocStatsController {
         return "admin/doc-stats";
     }
 
+    /**
+     * 导出当前筛选条件下的 Excel：sheet「汇总」为分组统计，sheet「明细」为有效提交明细。
+     *
+     * <p>只接受 city/district/school/grade/className/from/to/preset 参数；导出不区分
+     * view/days/all，故不接受这些参数。{@code preset=semester} 时以当前学期覆盖日期区间。</p>
+     */
+    @GetMapping("/export.xlsx")
+    public void exportExcel(@RequestParam(required = false) String city,
+                            @RequestParam(required = false) String district,
+                            @RequestParam(required = false) String school,
+                            @RequestParam(required = false) String grade,
+                            @RequestParam(required = false) String className,
+                            @RequestParam(required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                            @RequestParam(required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                            @RequestParam(required = false) String preset,
+                            HttpServletResponse response) throws IOException {
+        DocStatsFilter filter = resolveExportFilter(city, district, school, grade, className,
+            from, to, preset);
+        prepareDownload(response, XLSX_CONTENT_TYPE,
+            "doc-stats-" + LocalDate.now().format(EXPORT_FILE_DATE) + ".xlsx");
+        exportService.writeExcel(filter, response.getOutputStream());
+    }
+
+    /**
+     * 导出当前筛选条件下的有效成稿 PDF 压缩包，单个文件名为
+     * {@code {学校}_{年级}_{班级}_{学生姓名}_{yyyyMMdd}.pdf}。
+     *
+     * <p>参数范围与 {@link #exportExcel} 一致；单份 PDF 缺失或读取失败只跳过该份并记录 WARN。</p>
+     */
+    @GetMapping("/export.zip")
+    public void exportZip(@RequestParam(required = false) String city,
+                          @RequestParam(required = false) String district,
+                          @RequestParam(required = false) String school,
+                          @RequestParam(required = false) String grade,
+                          @RequestParam(required = false) String className,
+                          @RequestParam(required = false)
+                              @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                          @RequestParam(required = false)
+                              @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                          @RequestParam(required = false) String preset,
+                          HttpServletResponse response) throws IOException {
+        DocStatsFilter filter = resolveExportFilter(city, district, school, grade, className,
+            from, to, preset);
+        prepareDownload(response, ZIP_CONTENT_TYPE,
+            "doc-submissions-" + LocalDate.now().format(EXPORT_FILE_DATE) + ".zip");
+        exportService.writeZip(filter, response.getOutputStream());
+    }
+
     @PostMapping("/{id}/void")
     public String voidSubmission(@PathVariable Long id,
                                  @RequestParam(required = false) String reason,
@@ -182,6 +243,27 @@ public class AdminDocStatsController {
     }
 
     // ==================== 内部工具 ====================
+
+    /** 导出用筛选解析：与列表页同一套规范化（含学期预设覆盖）。 */
+    private DocStatsFilter resolveExportFilter(String city, String district, String school,
+                                               String grade, String className, LocalDate from,
+                                               LocalDate to, String preset) {
+        boolean semesterPreset = preset != null && "semester".equalsIgnoreCase(preset.trim());
+        return statsService.resolveFilter(
+            new DocStatsFilter(blankToNull(city), blankToNull(district), blankToNull(school),
+                blankToNull(grade), blankToNull(className), from, to),
+            semesterPreset, LocalDate.now());
+    }
+
+    /** 设置附件下载响应头；输出流由 Spring MVC 托管，服务层只写不关闭。 */
+    private static void prepareDownload(HttpServletResponse response, String contentType,
+                                        String filename) {
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setContentType(contentType);
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+            "attachment; filename=\"" + filename + "\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+    }
 
     private void populateFilterOptions(Model model) {
         // 城市 → 真实门店区县联动数据源（与地区文书配置同源）
