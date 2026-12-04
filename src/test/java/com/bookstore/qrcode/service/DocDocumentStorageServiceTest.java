@@ -36,6 +36,20 @@ class DocDocumentStorageServiceTest {
     }
 
     @Test
+    void OSS未启用时可用性预检抛异常() {
+        when(fileStorage.ossEnabled()).thenReturn(false);
+        assertThatThrownBy(() -> service.ensureAvailable())
+            .isInstanceOf(DocStorageUnavailableException.class)
+            .hasMessageContaining("OSS");
+    }
+
+    @Test
+    void OSS启用时可用性预检通过() {
+        when(fileStorage.ossEnabled()).thenReturn(true);
+        service.ensureAvailable();
+    }
+
+    @Test
     void OSS启用时按目录存储() {
         when(fileStorage.ossEnabled()).thenReturn(true);
         when(fileStorage.storeGeneratedFile(any(), eq("doc-signatures"), eq("png")))

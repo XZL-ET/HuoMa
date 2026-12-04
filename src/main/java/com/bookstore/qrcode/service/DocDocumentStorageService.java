@@ -52,6 +52,11 @@ public class DocDocumentStorageService {
         return fileStorage.storeDocument(pdf, DIR_CATALOG);
     }
 
+    /** 校验文书存储可用；OSS 未启用时抛 {@link DocStorageUnavailableException}。 */
+    public void ensureAvailable() {
+        requireOss();
+    }
+
     /** 按存储键读取文书字节，直接委托 {@link FileStorageService}。 */
     public byte[] readByKey(String key) {
         return fileStorage.readBytesByKey(key);

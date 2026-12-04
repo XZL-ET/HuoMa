@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,8 +32,8 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>Excel 使用 {@link SXSSFWorkbook} 流式写出，含「汇总」「明细」两个 sheet；明细只含
  * 有效提交，作废行即便出现也只标记状态、不作为导出主数据。ZIP 仅打包有效且 {@code pdfKey}
- * 非空的提交，逐份从 OSS 读取 PDF；单份读取失败（存储不可用 / 返回空字节）记录 WARN 后
- * 跳过，不使整包失败。</p>
+ * 非空的提交，写出前先预检存储可用性；单份读取返回空字节时跳过该份并在最后汇总一条 WARN，
+ * 不使整包失败。</p>
  *
  * <p>两个方法都只向调用方 {@link OutputStream} 写出，不关闭该流，交由 Spring MVC 管理生命周期。</p>
  *
@@ -91,28 +92,30 @@ public class DocExportService {
      * 写出 ZIP：每份有效提交一个 PDF 条目，文件名为
      * {@code {学校}_{年级}_{班级}_{学生姓名}_{yyyyMMdd}.pdf}。
      *
+     * <p>若存在可导出提交，先 {@link DocDocumentStorageService#ensureAvailable()} 预检存储；
+     * 存储不可用时异常向上冒泡，不产出空/部分 ZIP。单份读取返回空字节的跳过，循环结束后汇总
+     * 一条 WARN。</p>
+     *
      * @param filter 筛选条件（已由调用方解析学期预设）
      * @param out    响应输出流；本方法不关闭它
      */
     public void writeZip(DocStatsFilter filter, OutputStream out) {
-        List<DetailRow> rows = statsService.allDetails(filter);
+        List<DetailRow> rows = exportableRows(statsService.allDetails(filter));
+        if (!rows.isEmpty()) {
+            storage.ensureAvailable();
+        }
         Set<String> usedNames = new HashSet<>();
+        int skipped = 0;
         try {
             ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
             for (DetailRow row : rows) {
-                if (row == null || row.submission() == null) {
-                    continue;
-                }
                 DocSubmission submission = row.submission();
-                if (Boolean.TRUE.equals(submission.getVoided())) {
-                    continue;
-                }
                 String pdfKey = submission.getPdfKey();
-                if (pdfKey == null || pdfKey.isBlank()) {
-                    continue;
-                }
-                byte[] bytes = readQuietly(pdfKey, submission.getId());
+                byte[] bytes = storage.readByKey(pdfKey);
                 if (bytes == null) {
+                    skipped++;
+                    log.debug("导出 ZIP 跳过提交 {}：PDF 字节缺失 key={}",
+                        submission.getId(), pdfKey);
                     continue;
                 }
                 String entryName = uniqueEntryName(submission, row.studentName(), usedNames);
@@ -125,25 +128,34 @@ public class DocExportService {
         } catch (IOException e) {
             throw new UncheckedIOException("导出 ZIP 失败", e);
         }
+        if (skipped > 0) {
+            log.warn("导出 ZIP 有 {} / {} 份 PDF 字节缺失已跳过", skipped, rows.size());
+        }
     }
 
     // ==================== ZIP 内部工具 ====================
 
-    /** 读取单份 PDF；失败或空字节返回 {@code null} 并记录 WARN，不影响整包。 */
-    private byte[] readQuietly(String pdfKey, Long submissionId) {
-        try {
-            byte[] bytes = storage.readByKey(pdfKey);
-            if (bytes == null) {
-                log.warn("导出 ZIP 跳过提交 {}：PDF 字节缺失 key={}", submissionId, pdfKey);
-            }
-            return bytes;
-        } catch (DocStorageUnavailableException e) {
-            log.warn("导出 ZIP 跳过提交 {}：文书存储不可用 key={}", submissionId, pdfKey, e);
-            return null;
-        } catch (RuntimeException e) {
-            log.warn("导出 ZIP 跳过提交 {}：读取 PDF 失败 key={}", submissionId, pdfKey, e);
-            return null;
+    /** 筛选可导出提交：非空、未作废、{@code pdfKey} 非空。 */
+    private static List<DetailRow> exportableRows(List<DetailRow> rows) {
+        List<DetailRow> result = new ArrayList<>();
+        if (rows == null) {
+            return result;
         }
+        for (DetailRow row : rows) {
+            if (row == null || row.submission() == null) {
+                continue;
+            }
+            DocSubmission submission = row.submission();
+            if (Boolean.TRUE.equals(submission.getVoided())) {
+                continue;
+            }
+            String pdfKey = submission.getPdfKey();
+            if (pdfKey == null || pdfKey.isBlank()) {
+                continue;
+            }
+            result.add(row);
+        }
+        return result;
     }
 
     /** 生成条目文件名；重名时在 {@code .pdf} 前追加 {@code _{id}}。 */

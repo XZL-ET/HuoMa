@@ -2,6 +2,7 @@ package com.bookstore.qrcode.controller;
 
 import com.bookstore.qrcode.config.LoginSuccessHandler;
 import com.bookstore.qrcode.config.SecurityConfig;
+import com.bookstore.qrcode.dto.DocStatsFilter;
 import com.bookstore.qrcode.entity.DocSubmission;
 import com.bookstore.qrcode.repository.DocSubmissionRepository;
 import com.bookstore.qrcode.repository.EmployeeRepository;
@@ -10,6 +11,7 @@ import com.bookstore.qrcode.service.DocExportService;
 import com.bookstore.qrcode.service.DocStatsService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -21,15 +23,18 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -141,6 +146,47 @@ class AdminDocStatsControllerTest {
             .andExpect(content().contentType("application/zip"))
             .andExpect(header().string("Content-Disposition",
                 startsWith("attachment; filename=\"doc-submissions-")));
+    }
+
+    @Test
+    @DisplayName("导出端点把当前筛选与学期预设转发给 resolveFilter")
+    void exportEndpointsForwardFilter() throws Exception {
+        stubResolveFilter();
+        when(statsService.summary(any())).thenReturn(List.of());
+        when(statsService.allDetails(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-stats/export.xlsx")
+                .param("city", "兰州市")
+                .param("district", "城关区")
+                .param("from", "2026-01-02")
+                .param("preset", "semester"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .andExpect(header().string("Content-Disposition",
+                startsWith("attachment; filename=\"doc-stats-")));
+
+        ArgumentCaptor<DocStatsFilter> xlsxFilter = ArgumentCaptor.forClass(DocStatsFilter.class);
+        verify(statsService).resolveFilter(xlsxFilter.capture(), eq(true), any());
+        assertThat(xlsxFilter.getValue().city()).isEqualTo("兰州市");
+        assertThat(xlsxFilter.getValue().district()).isEqualTo("城关区");
+        assertThat(xlsxFilter.getValue().from()).isEqualTo(LocalDate.of(2026, 1, 2));
+
+        clearInvocations(statsService);
+
+        mockMvc.perform(get("/admin/doc-stats/export.zip")
+                .param("city", "兰州市")
+                .param("from", "2026-01-02")
+                .param("preset", "semester"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType("application/zip"))
+            .andExpect(header().string("Content-Disposition",
+                startsWith("attachment; filename=\"doc-submissions-")));
+
+        ArgumentCaptor<DocStatsFilter> zipFilter = ArgumentCaptor.forClass(DocStatsFilter.class);
+        verify(statsService).resolveFilter(zipFilter.capture(), eq(true), any());
+        assertThat(zipFilter.getValue().city()).isEqualTo("兰州市");
+        assertThat(zipFilter.getValue().from()).isEqualTo(LocalDate.of(2026, 1, 2));
     }
 
     @Test

@@ -21,7 +21,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -138,6 +142,36 @@ class DocExportServiceTest {
         service.writeZip(FILTER, out);
 
         assertThat(zipEntryNames(out)).isEmpty();
+        verify(storage, never()).ensureAvailable();
+    }
+
+    @Test
+    @DisplayName("存储不可用时异常冒泡且不写出任何字节")
+    void storageUnavailablePropagatesAndWritesNothing() {
+        when(statsService.allDetails(any())).thenReturn(List.of(
+            detail(1L, "兰州一中", "七年级", "2班", "张三", "doc-pdfs/a.pdf", false)));
+        doThrow(new DocStorageUnavailableException("down")).when(storage).ensureAvailable();
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> service.writeZip(FILTER, out))
+            .isInstanceOf(DocStorageUnavailableException.class);
+        assertThat(out.size()).isZero();
+    }
+
+    @Test
+    @DisplayName("readByKey 返回 null 的行跳过，其余照常打包")
+    void skipsNullBytesButKeepsOthers() throws Exception {
+        when(statsService.allDetails(any())).thenReturn(List.of(
+            detail(1L, "兰州一中", "七年级", "2班", "张三", "doc-pdfs/a.pdf", false),
+            detail(2L, "兰州一中", "七年级", "2班", "李四", "doc-pdfs/b.pdf", false)));
+        when(storage.readByKey("doc-pdfs/a.pdf")).thenReturn(null);
+        when(storage.readByKey("doc-pdfs/b.pdf")).thenReturn("%PDF".getBytes());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        service.writeZip(FILTER, out);
+
+        assertThat(zipEntryNames(out))
+            .containsExactly("兰州一中_七年级_2班_李四_20261203.pdf");
     }
 
     @Test
@@ -169,6 +203,20 @@ class DocExportServiceTest {
 
         assertThat(zipEntryNames(out))
             .containsExactly("兰州_一中_七年级_2_班_张_三_20261203.pdf");
+    }
+
+    @Test
+    @DisplayName("非法文件名字符全集 \\ / : * ? \" < > | 均替换为下划线")
+    void sanitizesFullIllegalCharset() throws Exception {
+        when(statsService.allDetails(any())).thenReturn(List.of(
+            detail(1L, "兰\\州/一:中*?\"<>|", "七年级", "2班", "张三", "doc-pdfs/a.pdf", false)));
+        when(storage.readByKey("doc-pdfs/a.pdf")).thenReturn("%PDF".getBytes());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        service.writeZip(FILTER, out);
+
+        assertThat(zipEntryNames(out))
+            .containsExactly("兰_州_一_中_______七年级_2班_张三_20261203.pdf");
     }
 
     @Test
