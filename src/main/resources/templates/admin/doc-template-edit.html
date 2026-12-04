@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(title=(${template == null} ? '新建文书模板' : '编辑文书模板'), content=~{::main})}">
+<main>
+<div class="card p-4">
+    <h5 class="mb-4" th:text="${template == null ? '📄 新建文书模板' : '📄 编辑文书模板'}"></h5>
+
+    <form method="post"
+          th:action="${template == null ? '/admin/doc-templates/create' : '/admin/doc-templates/' + template.id + '/update'}"
+          onsubmit="return prepareSubmit()">
+
+        <!-- 基础信息 -->
+        <div class="row mb-3">
+            <div class="col-md-4 mb-3">
+                <label class="form-label">模板名称 <span class="text-danger">*</span></label>
+                <input type="text" name="name" class="form-control" required maxlength="100"
+                       th:value="${template?.name}" placeholder="如：意向确认单">
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">文书标题 <span class="text-danger">*</span></label>
+                <input type="text" name="title" class="form-control" required maxlength="200"
+                       th:value="${template?.title}" placeholder="如：学生家长自愿购买教辅材料确认书">
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">后台说明</label>
+                <input type="text" name="description" class="form-control" maxlength="500"
+                       th:value="${template?.description}" placeholder="模板用途，仅后台可见">
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6 mb-3">
+                <label class="form-label">H5 副标题</label>
+                <input type="text" name="subtitle" class="form-control" maxlength="200"
+                       th:value="${template?.subtitle}" placeholder="如：（2026 年秋季学期）">
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label">PDF 页脚 / 落款</label>
+                <input type="text" name="footerText" class="form-control" maxlength="500"
+                       th:value="${template?.footerText}" placeholder="如：甘肃省新华书店有限责任公司">
+            </div>
+        </div>
+
+        <h6 class="mt-4 mb-3">📨 企微卡片设置</h6>
+        <div class="row mb-4">
+            <div class="col-md-4 mb-3">
+                <label class="form-label">卡片标题</label>
+                <input type="text" name="cardTitle" class="form-control" maxlength="100"
+                       th:value="${template?.cardTitle}" placeholder="留空使用默认">
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">卡片描述</label>
+                <input type="text" name="cardDesc" class="form-control" maxlength="500"
+                       th:value="${template?.cardDesc}" placeholder="留空使用默认">
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">卡片图片 URL</label>
+                <input type="text" name="cardPicUrl" class="form-control" maxlength="512"
+                       th:value="${template?.cardPicUrl}" placeholder="可留空">
+            </div>
+        </div>
+
+        <!-- 分节构建器 -->
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+                <h6 class="mb-0">🧩 模板内容（分节 · 块）</h6>
+                <div class="form-text mb-0">
+                    必须有一个学生姓名字段（字段名 <code>studentName</code>，输入类型=文本）；最多一个签字块。
+                </div>
+            </div>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="addSection()">+ 添加分节</button>
+        </div>
+        <div id="sectionList" class="mb-3"></div>
+        <div id="sectionEmpty" class="text-muted text-center py-3 border rounded mb-3">
+            还没有分节，点击「添加分节」开始
+        </div>
+
+        <!-- 高级 JSON -->
+        <div class="form-check mb-2">
+            <input type="checkbox" class="form-check-input" id="advancedToggle">
+            <label class="form-check-label" for="advancedToggle">高级 JSON（直接编辑 schema，提交时覆盖构建器结果）</label>
+        </div>
+        <div id="advancedPanel" class="mb-3" style="display:none;">
+            <textarea id="advancedText" class="form-control font-monospace" rows="14"
+                      spellcheck="false" placeholder='{"sections":[...]}'></textarea>
+            <div class="form-text">关闭高级模式时会尝试解析回构建器；非合法 JSON 无法关闭。</div>
+        </div>
+
+        <!-- 标签组候选（服务端注入，避免编辑时阻塞企微 API） -->
+        <datalist id="wecomTagGroups">
+            <option th:each="g : ${tagGroups}" th:value="${g}"></option>
+        </datalist>
+
+        <!-- 隐藏域：提交时由 JS 填充 -->
+        <input type="hidden" name="schemaJson" id="schemaJsonHidden">
+
+        <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">保存</button>
+            <a href="/admin/doc-templates" class="btn btn-outline-secondary">取消</a>
+        </div>
+    </form>
+</div>
+
+<script th:inline="javascript">
+    var _schemaJson = /*[[${schemaJson ?: ''}]]*/ '';
+</script>
+<script>
+(function () {
+    'use strict';
+
+    var BLOCK_TYPES = [
+        { value: 'field', label: '字段' },
+        { value: 'paragraph', label: '固定段落' },
+        { value: 'regionText', label: '地区文本（后台填）' },
+        { value: 'readonly', label: '只读信息' },
+        { value: 'link', label: '文件链接' },
+        { value: 'consent', label: '同意勾选' },
+        { value: 'signature', label: '签字' },
+        { value: 'date', label: '日期' }
+    ];
+    var INPUT_OPTIONS = [
+        { value: 'standard', label: '标准（学校/年级/班级）' },
+        { value: 'text', label: '文本' },
+        { value: 'phone', label: '电话' },
+        { value: 'select', label: '单选' },
+        { value: 'multiselect', label: '多选' },
+        { value: 'date', label: '日期' }
+    ];
+    var SOURCE_OPTIONS = [
+        { value: 'school_supervision_phone', label: '学校监督电话' },
+        { value: 'bureau_supervision_phone', label: '教育局监督电话' }
+    ];
+
+    var sectionList = document.getElementById('sectionList');
+    var sectionEmpty = document.getElementById('sectionEmpty');
+    var advancedToggle = document.getElementById('advancedToggle');
+    var advancedPanel = document.getElementById('advancedPanel');
+    var advancedText = document.getElementById('advancedText');
+    var schemaHidden = document.getElementById('schemaJsonHidden');
+
+    var sections = [];
+
+    // ── 数据构造 ──
+    function defaultBlock(type) {
+        switch (type) {
+            case 'field': return { type: 'field', name: '', label: '', input: 'text', required: false, maxLength: 200, options: [], placeholder: '', tag: null };
+            case 'paragraph': return { type: 'paragraph', text: '' };
+            case 'regionText': return { type: 'regionText', key: '', label: '' };
+            case 'readonly': return { type: 'readonly', label: '', source: 'school_supervision_phone' };
+            case 'link': return { type: 'link', key: '', label: '' };
+            case 'consent': return { type: 'consent', text: '', required: false };
+            case 'signature': return { type: 'signature', label: '', required: false };
+            case 'date': return { type: 'date', label: '', mode: 'auto', required: false };
+            default: return { type: 'field' };
+        }
+    }
+
+    function normalizeLoaded(schema) {
+        var secs = (schema && schema.sections) || [];
+        return secs.map(function (s) {
+            return {
+                title: s.title || '',
+                blocks: (s.blocks || []).map(function (b) {
+                    var nb = defaultBlock(b.type || 'field');
+                    Object.keys(b).forEach(function (k) { nb[k] = b[k]; });
+                    if (nb.type === 'field') {
+                        if (nb.required == null) nb.required = false;
+                        if (nb.maxLength == null) nb.maxLength = 200;
+                        if (Array.isArray(nb.options)) { /* ok */ }
+                        else if (typeof nb.options === 'string') nb.options = splitOptions(nb.options);
+                        else nb.options = nb.options || [];
+                    }
+                    return nb;
+                })
+            };
+        });
+    }
+
+    function splitOptions(text) {
+        return String(text || '').split(/[,，\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+
+    function tagEnabled(block) {
+        if (block.tag && block.tag.enabled != null) return block.tag.enabled === true;
+        return block.name === 'grade' || block.name === 'class';
+    }
+
+    function currentGroup(block) {
+        if (block.tag && block.tag.group) return block.tag.group;
+        if (block.name === 'grade') return '年级';
+        if (block.name === 'class') return '班级';
+        return '';
+    }
+
+    function cleanBlock(b) {
+        var out = { type: b.type };
+        switch (b.type) {
+            case 'field':
+                out.name = String(b.name || '').trim();
+                out.label = String(b.label || '').trim();
+                out.input = b.input || 'text';
+                out.required = !!b.required;
+                if (b.placeholder) out.placeholder = b.placeholder;
+                if (b.maxLength) out.maxLength = Number(b.maxLength);
+                if ((out.input === 'select' || out.input === 'multiselect') && b.options && b.options.length) {
+                    out.options = b.options;
+                }
+                if (b.tag) {
+                    if (b.tag.enabled === false) {
+                        out.tag = { enabled: false };
+                    } else if (b.tag.enabled === true) {
+                        out.tag = { enabled: true };
+                        var g = String(b.tag.group || '').trim();
+                        if (g) out.tag.group = g;
+                    }
+                }
+                break;
+            case 'paragraph':
+                out.text = b.text || '';
+                break;
+            case 'regionText':
+                out.key = String(b.key || '').trim();
+                out.label = String(b.label || '').trim();
+                break;
+            case 'readonly':
+                out.label = String(b.label || '').trim();
+                out.source = b.source || 'school_supervision_phone';
+                break;
+            case 'link':
+                out.key = String(b.key || '').trim();
+                out.label = String(b.label || '').trim();
+                break;
+            case 'consent':
+                out.text = b.text || '';
+                out.required = !!b.required;
+                break;
+            case 'signature':
+                out.label = String(b.label || '').trim();
+                out.required = !!b.required;
+                break;
+            case 'date':
+                out.label = String(b.label || '').trim();
+                out.mode = b.mode || 'auto';
+                out.required = !!b.required;
+                break;
+        }
+        return out;
+    }
+
+    function buildSchema() {
+        return {
+            sections: sections.map(function (s) {
+                return {
+                    title: String(s.title || ''),
+                    blocks: s.blocks.map(cleanBlock)
+                };
+            })
+        };
+    }
+
+    // ── DOM 辅助（只用 textContent/value 写入用户数据，避免注入） ──
+    function make(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+    }
+
+    function button(cls, text, onClick) {
+        var b = make('button', cls, text);
+        b.type = 'button';
+        if (onClick) b.addEventListener('click', onClick);
+        return b;
+    }
+
+    function fieldWrap(col, labelText, control) {
+        var w = make('div', col);
+        if (labelText) w.appendChild(make('label', 'form-label small mb-0', labelText));
+        if (control) w.appendChild(control);
+        return w;
+    }
+
+    function addText(props, col, label, value, opts) {
+        var input = make('input', 'form-control form-control-sm');
+        input.type = (opts && opts.type) || 'text';
+        input.value = value == null ? '' : value;
+        if (opts && opts.placeholder) input.placeholder = opts.placeholder;
+        if (opts && opts.list) input.setAttribute('list', opts.list);
+        if (opts && opts.min != null) input.min = opts.min;
+        if (opts && opts.max != null) input.max = opts.max;
+        props.appendChild(fieldWrap(col, label, input));
+        return input;
+    }
+
+    function addTextarea(props, col, label, value, rows) {
+        var ta = make('textarea', 'form-control form-control-sm');
+        ta.rows = rows || 2;
+        ta.value = value == null ? '' : value;
+        props.appendChild(fieldWrap(col, label, ta));
+        return ta;
+    }
+
+    function addSelect(props, col, label, options, value) {
+        var sel = make('select', 'form-select form-select-sm');
+        options.forEach(function (o) {
+            var opt = make('option', null, o.label);
+            opt.value = o.value;
+            sel.appendChild(opt);
+        });
+        sel.value = value || options[0].value;
+        props.appendChild(fieldWrap(col, label, sel));
+        return sel;
+    }
+
+    function addCheck(props, col, label, checked) {
+        var w = make('div', col);
+        var wrap = make('div', 'form-check pt-3');
+        var cb = make('input', 'form-check-input');
+        cb.type = 'checkbox';
+        cb.checked = !!checked;
+        wrap.appendChild(cb);
+        wrap.appendChild(make('label', 'form-check-label small', label));
+        w.appendChild(wrap);
+        props.appendChild(w);
+        return cb;
+    }
+
+    function maybeDefaultTag(block, cb, groupInput, groupRow) {
+        if (block.input === 'standard' && (block.name === 'grade' || block.name === 'class')) {
+            if (!block.tag || block.tag.enabled == null) {
+                block.tag = { enabled: true, group: block.name === 'grade' ? '年级' : '班级' };
+            }
+            if (block.tag.enabled !== false) {
+                cb.checked = true;
+                groupRow.style.display = '';
+                if (!groupInput.value && block.tag.group) groupInput.value = block.tag.group;
+            }
+        }
+    }
+
+    // ── 块渲染 ──
+    function renderProps(props, block) {
+        if (block.type === 'field') {
+            var name = addText(props, 'col-md-2', '字段名', block.name, { placeholder: '如 studentName' });
+            var label = addText(props, 'col-md-2', '标签', block.label, { placeholder: '如 学生姓名' });
+            var inputSel = addSelect(props, 'col-md-2', '输入类型', INPUT_OPTIONS, block.input);
+            var req = addCheck(props, 'col-md-1', '必填', block.required);
+            var ph = addText(props, 'col-md-2', '占位提示', block.placeholder);
+            var maxLen = addText(props, 'col-md-1', '最大长度', block.maxLength, { type: 'number', min: 1, max: 500 });
+
+            var optionsRow = make('div', 'col-12 mt-1');
+            optionsRow.appendChild(make('label', 'form-label small mb-0', '选项（逗号或换行分隔）'));
+            var optionsInput = make('textarea', 'form-control form-control-sm');
+            optionsInput.rows = 2;
+            optionsInput.value = (block.options || []).join(', ');
+            optionsRow.appendChild(optionsInput);
+            optionsRow.style.display = (block.input === 'select' || block.input === 'multiselect') ? '' : 'none';
+            props.appendChild(optionsRow);
+
+            var tagWrap = make('div', 'col-12 mt-1');
+            var checkWrap = make('div', 'form-check form-check-inline');
+            var tagCb = make('input', 'form-check-input');
+            tagCb.type = 'checkbox';
+            var tagId = 'tag-' + Math.random().toString(36).slice(2);
+            tagCb.id = tagId;
+            var tagLab = make('label', 'form-check-label small', '回写企微标签');
+            tagLab.setAttribute('for', tagId);
+            checkWrap.appendChild(tagCb);
+            checkWrap.appendChild(tagLab);
+            tagWrap.appendChild(checkWrap);
+
+            var groupRow = make('div', 'd-inline-block');
+            groupRow.appendChild(make('label', 'form-label small mb-0 me-1', '标签组名'));
+            var groupInput = make('input', 'form-control form-control-sm d-inline-block');
+            groupInput.style.width = '180px';
+            groupInput.setAttribute('list', 'wecomTagGroups');
+            groupInput.placeholder = '如 年级';
+            groupInput.value = currentGroup(block);
+            groupRow.appendChild(groupInput);
+            tagWrap.appendChild(groupRow);
+            props.appendChild(tagWrap);
+
+            tagCb.checked = tagEnabled(block);
+            groupRow.style.display = tagCb.checked ? '' : 'none';
+            if (block.tag == null && tagCb.checked) {
+                block.tag = { enabled: true, group: currentGroup(block) };
+            }
+
+            tagCb.addEventListener('change', function () {
+                if (this.checked) {
+                    var g = groupInput.value.trim() || currentGroup(block);
+                    block.tag = { enabled: true, group: g };
+                    if (g && !groupInput.value) groupInput.value = g;
+                } else {
+                    block.tag = { enabled: false };
+                }
+                groupRow.style.display = this.checked ? '' : 'none';
+            });
+            groupInput.addEventListener('input', function () {
+                if (!block.tag) block.tag = { enabled: true, group: '' };
+                block.tag.enabled = true;
+                block.tag.group = this.value.trim();
+            });
+
+            name.addEventListener('input', function () {
+                block.name = this.value.trim();
+                maybeDefaultTag(block, tagCb, groupInput, groupRow);
+            });
+            label.addEventListener('input', function () { block.label = this.value.trim(); });
+            inputSel.addEventListener('change', function () {
+                block.input = this.value;
+                maybeDefaultTag(block, tagCb, groupInput, groupRow);
+                optionsRow.style.display = (block.input === 'select' || block.input === 'multiselect') ? '' : 'none';
+            });
+            req.addEventListener('change', function () { block.required = this.checked; });
+            ph.addEventListener('input', function () { block.placeholder = this.value; });
+            maxLen.addEventListener('input', function () {
+                var n = parseInt(this.value, 10);
+                block.maxLength = isNaN(n) ? null : n;
+            });
+            optionsInput.addEventListener('input', function () { block.options = splitOptions(this.value); });
+            return;
+        }
+
+        if (block.type === 'paragraph') {
+            var para = addTextarea(props, 'col-12', '文字内容', block.text, 3);
+            para.addEventListener('input', function () { block.text = this.value; });
+            return;
+        }
+
+        if (block.type === 'regionText' || block.type === 'link') {
+            var key = addText(props, 'col-md-3', '变量 key', block.key, { placeholder: '如 policy_text' });
+            var lab = addText(props, 'col-md-3', '标签', block.label);
+            key.addEventListener('input', function () { block.key = this.value.trim(); });
+            lab.addEventListener('input', function () { block.label = this.value.trim(); });
+            return;
+        }
+
+        if (block.type === 'readonly') {
+            var rlab = addText(props, 'col-md-3', '标签', block.label, { placeholder: '如 教育局监督电话' });
+            var src = addSelect(props, 'col-md-3', '取值来源', SOURCE_OPTIONS, block.source);
+            rlab.addEventListener('input', function () { block.label = this.value.trim(); });
+            src.addEventListener('change', function () { block.source = this.value; });
+            return;
+        }
+
+        if (block.type === 'consent') {
+            var text = addTextarea(props, 'col-12', '同意文案', block.text, 2);
+            var creq = addCheck(props, 'col-md-2', '必须勾选', block.required);
+            text.addEventListener('input', function () { block.text = this.value; });
+            creq.addEventListener('change', function () { block.required = this.checked; });
+            return;
+        }
+
+        if (block.type === 'signature') {
+            var slab = addText(props, 'col-md-3', '签字标题', block.label, { placeholder: '如 家长确认签字' });
+            var sreq = addCheck(props, 'col-md-2', '必填', block.required);
+            slab.addEventListener('input', function () { block.label = this.value.trim(); });
+            sreq.addEventListener('change', function () { block.required = this.checked; });
+            return;
+        }
+
+        if (block.type === 'date') {
+            var dlab = addText(props, 'col-md-3', '标签', block.label, { placeholder: '如 签署日期' });
+            var mode = addSelect(props, 'col-md-3', '日期模式', [
+                { value: 'auto', label: '自动（提交日期）' },
+                { value: 'input', label: '家长填写' }
+            ], block.mode);
+            var dreq = addCheck(props, 'col-md-2', '必填', block.required);
+            dlab.addEventListener('input', function () { block.label = this.value.trim(); });
+            mode.addEventListener('change', function () { block.mode = this.value; });
+            dreq.addEventListener('change', function () { block.required = this.checked; });
+            return;
+        }
+    }
+
+    function renderBlock(section, block, bi, container) {
+        var card = make('div', 'border rounded p-2 mb-2 block-card');
+
+        var header = make('div', 'd-flex justify-content-between align-items-center mb-2');
+        var left = make('div', 'd-flex align-items-center gap-2');
+        var typeSel = make('select', 'form-select form-select-sm');
+        typeSel.style.maxWidth = '230px';
+        BLOCK_TYPES.forEach(function (t) {
+            var opt = make('option', null, t.label);
+            opt.value = t.value;
+            typeSel.appendChild(opt);
+        });
+        typeSel.value = block.type;
+        typeSel.addEventListener('change', function () {
+            var fresh = defaultBlock(this.value);
+            if (block.label) fresh.label = block.label;
+            if (this.value === 'field' && block.name) fresh.name = block.name;
+            if ((this.value === 'regionText' || this.value === 'link') && block.key) fresh.key = block.key;
+            section.blocks[bi] = fresh;
+            renderAll();
+        });
+        left.appendChild(typeSel);
+        left.appendChild(make('span', 'text-muted small', '块 ' + (bi + 1)));
+        header.appendChild(left);
+
+        var right = make('div', 'btn-group btn-group-sm');
+        right.appendChild(button('btn btn-outline-secondary', '▲', function () {
+            if (bi > 0) { swap(section.blocks, bi, bi - 1); renderAll(); }
+        }));
+        right.appendChild(button('btn btn-outline-secondary', '▼', function () {
+            if (bi < section.blocks.length - 1) { swap(section.blocks, bi, bi + 1); renderAll(); }
+        }));
+        right.appendChild(button('btn btn-outline-danger', '✕', function () {
+            section.blocks.splice(bi, 1);
+            renderAll();
+        }));
+        header.appendChild(right);
+        card.appendChild(header);
+
+        var props = make('div', 'row g-2');
+        renderProps(props, block);
+        card.appendChild(props);
+        container.appendChild(card);
+    }
+
+    function swap(arr, i, j) {
+        var tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+    }
+
+    // ── 分节渲染 ──
+    function renderAll() {
+        sectionList.innerHTML = '';
+        if (sections.length === 0) {
+            sectionEmpty.style.display = 'block';
+            return;
+        }
+        sectionEmpty.style.display = 'none';
+
+        sections.forEach(function (section, si) {
+            var card = make('div', 'card mb-3');
+            var header = make('div', 'card-header d-flex justify-content-between align-items-center');
+            var titleWrap = make('div', 'd-flex align-items-center gap-2 flex-grow-1');
+            titleWrap.appendChild(make('span', 'text-muted small', '第 ' + (si + 1) + ' 节'));
+            var titleInput = make('input', 'form-control form-control-sm');
+            titleInput.style.maxWidth = '420px';
+            titleInput.placeholder = '分节标题，如 一、基本信息';
+            titleInput.value = section.title || '';
+            titleInput.addEventListener('input', function () { section.title = this.value; });
+            titleWrap.appendChild(titleInput);
+            header.appendChild(titleWrap);
+
+            var btnGroup = make('div', 'btn-group btn-group-sm');
+            btnGroup.appendChild(button('btn btn-outline-secondary', '▲', function () {
+                if (si > 0) { swap(sections, si, si - 1); renderAll(); }
+            }));
+            btnGroup.appendChild(button('btn btn-outline-secondary', '▼', function () {
+                if (si < sections.length - 1) { swap(sections, si, si + 1); renderAll(); }
+            }));
+            btnGroup.appendChild(button('btn btn-outline-danger', '删除分节', function () {
+                sections.splice(si, 1);
+                renderAll();
+            }));
+            header.appendChild(btnGroup);
+            card.appendChild(header);
+
+            var body = make('div', 'card-body');
+            var blocksWrap = make('div');
+            section.blocks.forEach(function (block, bi) {
+                renderBlock(section, block, bi, blocksWrap);
+            });
+            body.appendChild(blocksWrap);
+            body.appendChild(button('btn btn-outline-primary btn-sm', '+ 添加块', function () {
+                section.blocks.push(defaultBlock('field'));
+                renderAll();
+            }));
+            card.appendChild(body);
+            sectionList.appendChild(card);
+        });
+    }
+
+    // ── 对外操作 ──
+    window.addSection = function () {
+        sections.push({ title: '', blocks: [] });
+        renderAll();
+    };
+
+    window.prepareSubmit = function () {
+        if (advancedToggle.checked) {
+            var raw = advancedText.value.trim();
+            if (!raw) {
+                alert('高级 JSON 不能为空');
+                return false;
+            }
+            schemaHidden.value = raw;
+            return true;
+        }
+
+        for (var si = 0; si < sections.length; si++) {
+            var blocks = sections[si].blocks;
+            for (var bi = 0; bi < blocks.length; bi++) {
+                var b = blocks[bi];
+                if (b.type === 'field' && tagEnabled(b)) {
+                    var g = currentGroup(b);
+                    if (!g) {
+                        alert('字段「' + (b.label || b.name || ('第 ' + (bi + 1) + ' 块')) +
+                            '」启用了标签回写，请填写标签组名');
+                        return false;
+                    }
+                }
+            }
+        }
+
+        schemaHidden.value = JSON.stringify(buildSchema());
+        return true;
+    };
+
+    advancedToggle.addEventListener('change', function () {
+        if (this.checked) {
+            advancedText.value = JSON.stringify(buildSchema(), null, 2);
+            advancedPanel.style.display = '';
+        } else {
+            try {
+                sections = normalizeLoaded(JSON.parse(advancedText.value));
+                renderAll();
+                advancedPanel.style.display = 'none';
+            } catch (e) {
+                alert('JSON 解析失败，请修正后再关闭高级模式：' + e.message);
+                this.checked = true;
+            }
+        }
+    });
+
+    // ── 初始化 ──
+    if (_schemaJson && _schemaJson.trim()) {
+        try {
+            sections = normalizeLoaded(JSON.parse(_schemaJson));
+        } catch (e) {
+            sections = [];
+        }
+    }
+    renderAll();
+})();
+</script>
+</main>
+</html>
