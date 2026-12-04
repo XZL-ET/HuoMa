@@ -1,0 +1,620 @@
+<!-- doc/fill.html — standalone, no layout (customer-facing, schema-driven) -->
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+    <title>确认单 · 甘肃省新华书店</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <script src="/vendor/pinyin-pro/pinyin-pro.index.js"></script>
+    <style>
+        body { background:#f5f6fa; }
+        .org-topbar { background: linear-gradient(135deg, #1a5276 0%, #2980b9 100%); color: white; padding: 8px 16px; text-align: center; }
+        .org-topbar .brand-name { font-size: 0.9rem; font-weight: 700; letter-spacing: 1px; }
+        .org-topbar .brand-sub { font-size: 0.7rem; opacity: 0.85; margin-top: 1px; }
+        .doc-title { color:#1a5276; font-weight:700; }
+        .section-title { color:#1a5276; font-weight:700; font-size:0.95rem; margin:0.75rem 0 0.5rem; }
+        .block-text { white-space:pre-wrap; font-size:0.85rem; color:#555; line-height:1.6; }
+        .stage-btn { border:1px solid #dee2e6; border-radius:8px; padding:8px 0; text-align:center; cursor:pointer; background:#fff; font-size:0.9rem; }
+        .stage-btn.active { border-color:#2980b9; background:#eaf4fb; color:#1a5276; font-weight:700; }
+        .school-item { padding:8px 10px; border:1px solid #eef0f3; border-radius:8px; margin-bottom:6px; cursor:pointer; font-size:0.9rem; }
+        .school-item.selected { border-color:#2980b9; background:#eaf4fb; }
+        .phone-row { background:#f7f9fb; border:1px solid #eef0f3; border-radius:8px; padding:6px 10px; font-size:0.82rem; color:#555; }
+        .org-footer { text-align: center; padding: 10px 12px 16px; color: #999; font-size: 0.7rem; line-height: 1.6; }
+        .org-footer a { color: #2980b9; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="org-topbar">
+    <div class="brand-name">甘肃省新华书店</div>
+    <div class="brand-sub">教材发行服务</div>
+</div>
+<div class="container py-2" style="max-width:520px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-3">
+            <h5 class="text-center doc-title mb-1" th:text="${title}">确认单</h5>
+            <p class="text-center text-muted small mb-3" th:if="${subtitle != null and !subtitle.isEmpty()}"
+               th:text="${subtitle}">副标题</p>
+
+            <div id="docData" hidden
+                 th:attr="data-schema=${schemaJson},data-region-vars=${regionVarsJson},data-locked-info=${lockedSchoolInfoJson},data-school-mode=${schoolMode}"></div>
+
+            <form id="docForm" novalidate="false">
+                <input type="hidden" id="qrCodeId" th:value="${qrCodeId}">
+                <input type="hidden" id="customerId" th:value="${customerId}">
+                <input type="hidden" id="sig" th:value="${sig}">
+
+                <!-- 学校：锁定只读 / 联盟下拉 / 县区级联 -->
+                <div class="mb-3">
+                    <label class="form-label">学校 <span class="text-danger">*</span></label>
+
+                    <div th:if="${schoolMode == 'LOCKED'}">
+                        <input type="text" class="form-control" id="lockedSchoolName" readonly
+                               th:value="${lockedSchoolName}">
+                    </div>
+
+                    <div th:if="${schoolMode == 'ALLIANCE'}">
+                        <select id="allianceSchoolSelect" class="form-select">
+                            <option value="">请选择学校</option>
+                            <option th:each="s : ${schoolList}" th:value="${s}" th:text="${s}"></option>
+                        </select>
+                    </div>
+
+                    <div th:if="${schoolMode == 'COUNTY'}">
+                        <div class="mb-2">
+                            <div class="row g-2" id="stageButtons">
+                                <div class="col-3"><div class="stage-btn" data-stage="小学">小学</div></div>
+                                <div class="col-3"><div class="stage-btn" data-stage="初中">初中</div></div>
+                                <div class="col-3"><div class="stage-btn" data-stage="高中">高中</div></div>
+                                <div class="col-3"><div class="stage-btn" data-stage="幼儿园">幼儿园</div></div>
+                                <div class="col-3"><div class="stage-btn" data-stage="未分类">未分类</div></div>
+                            </div>
+                        </div>
+                        <div id="schoolSearchBox" style="display:none;">
+                            <input type="text" id="schoolSearch" class="form-control"
+                                   placeholder="搜索学校名称 / 拼音首字母">
+                            <div id="schoolList" class="mt-2" style="max-height:220px;overflow:auto;"></div>
+                        </div>
+                    </div>
+
+                    <div class="phone-row mt-2">
+                        监督电话：<span id="supervisionPhone"
+                            th:text="${lockedSupervisionPhone != null and !lockedSupervisionPhone.isEmpty() ? lockedSupervisionPhone : '—'}">—</span>
+                    </div>
+                </div>
+
+                <!-- schema 动态渲染区 -->
+                <div id="schemaSections"></div>
+
+                <button type="submit" class="btn btn-primary w-100 mt-2" id="submitBtn">提交并签署</button>
+            </form>
+            <div id="submitMsg" class="text-center mt-2" style="display:none;"></div>
+        </div>
+    </div>
+    <div class="org-footer">
+        <strong style="color:#555;">甘肃省新华书店有限责任公司</strong><br>
+        官网：<a href="https://www.gsxhsd.com" target="_blank" rel="noopener">www.gsxhsd.com</a><br>
+        <span style="color:#bbb;">如有疑问请联系各区县新华书店</span><br>
+        <a href="http://www.beian.gov.cn/" target="_blank" rel="noopener" style="color:#bbb;text-decoration:none;">联网备案号 62010502001634</a> 丨 <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener" style="color:#bbb;text-decoration:none;">工信部备案号 陇ICP备20001858号-1</a><br>
+        Copyright © 2026 甘肃省新华书店
+    </div>
+</div>
+<script>
+    // 服务端数据经 th:attr 转义后放入 data-*，前端只读属性，避免脚本内联注入风险
+    var docData = document.getElementById('docData');
+    function dataAttr(name, fallback) {
+        var value = docData.getAttribute(name);
+        return value == null ? fallback : value;
+    }
+    var schema = JSON.parse(dataAttr('data-schema', '{"sections":[]}'));
+    var regionVars = JSON.parse(dataAttr('data-region-vars', '{}'));
+    var lockedInfo = JSON.parse(dataAttr('data-locked-info', '{}'));
+    var schoolMode = dataAttr('data-school-mode', 'LOCKED');
+    var qrCodeId = document.getElementById('qrCodeId').value;
+    var customerId = document.getElementById('customerId').value;
+    var sig = document.getElementById('sig').value;
+
+    var currentCountySchool = null;      // {schoolId, schoolName}
+    var currentAllianceSchoolId = '';
+    var signatureState = null;           // {canvas, required, isDrawn()}
+    var selectedStage = null, selectedSchool = null, allSchools = [];
+
+    // ===== 小工具 =====
+    function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
+    function option(value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; return o; }
+    function appendText(parent, text) {
+        if (text == null || text === '') return;
+        var p = el('p', 'block-text mb-2');
+        p.textContent = String(text);
+        parent.appendChild(p);
+    }
+
+    // ===== schema 渲染 =====
+    function renderSchema() {
+        var container = document.getElementById('schemaSections');
+        var sections = (schema && schema.sections) || [];
+        sections.forEach(function (section, s) {
+            if (!section) return;
+            var secDiv = el('div', 'mb-2');
+            if (section.title) {
+                var h = el('div', 'section-title');
+                h.textContent = section.title;
+                secDiv.appendChild(h);
+            }
+            (section.blocks || []).forEach(function (block, b) {
+                if (block) renderBlock(secDiv, block, s, b);
+            });
+            container.appendChild(secDiv);
+        });
+    }
+
+    function renderBlock(parent, block, s, b) {
+        var type = block.type || '';
+        if (type === 'paragraph') {
+            appendText(parent, block.text);
+        } else if (type === 'regionText') {
+            appendText(parent, regionVars[block.key] != null ? regionVars[block.key] : '');
+        } else if (type === 'readonly') {
+            renderReadonly(parent, block);
+        } else if (type === 'link') {
+            renderLink(parent, block);
+        } else if (type === 'consent') {
+            renderConsent(parent, block, s, b);
+        } else if (type === 'date') {
+            renderDate(parent, block, s, b);
+        } else if (type === 'signature') {
+            renderSignature(parent, block);
+        } else if (type === 'field') {
+            renderField(parent, block);
+        }
+    }
+
+    function renderReadonly(parent, block) {
+        var line = el('div', 'mb-2 small');
+        var label = el('span', 'text-muted');
+        label.textContent = (block.label || '') + '：';
+        var val = el('span');
+        if (block.source === 'school_supervision_phone') {
+            val.setAttribute('data-phone-source', '1');
+            val.textContent = document.getElementById('supervisionPhone').textContent;
+        } else {
+            val.textContent = regionVars[block.source] != null ? String(regionVars[block.source]) : '—';
+        }
+        line.appendChild(label);
+        line.appendChild(val);
+        parent.appendChild(line);
+    }
+
+    function renderLink(parent, block) {
+        var vars = regionVars[block.key];
+        var url = vars && typeof vars === 'object' ? vars.url : (typeof vars === 'string' ? vars : '');
+        if (!url) return;
+        var link = el('a', 'btn btn-sm btn-outline-primary mb-2');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = block.label || '查看文件';
+        parent.appendChild(link);
+    }
+
+    function renderConsent(parent, block, s, b) {
+        var key = 'consent:' + s + ':' + b;
+        var wrap = el('label', 'd-flex align-items-start small mb-2');
+        var cb = el('input', 'form-check-input me-2 mt-1');
+        cb.type = 'checkbox';
+        cb.setAttribute('data-consent', key);
+        cb.setAttribute('data-consent-required', block.required ? '1' : '0');
+        var span = el('span', 'block-text');
+        span.textContent = block.text || block.label || '';
+        wrap.appendChild(cb);
+        wrap.appendChild(span);
+        parent.appendChild(wrap);
+    }
+
+    function renderDate(parent, block, s, b) {
+        var mode = block.mode || 'auto';
+        if (mode === 'input') {
+            var wrap = el('div', 'mb-2');
+            var label = el('label', 'form-label');
+            label.textContent = (block.label || '日期') + (block.required ? ' *' : '');
+            var inp = el('input', 'form-control');
+            inp.type = 'date';
+            inp.setAttribute('data-field', 'date:' + s + ':' + b);
+            inp.required = !!block.required;
+            wrap.appendChild(label);
+            wrap.appendChild(inp);
+            parent.appendChild(wrap);
+        } else {
+            var line = el('div', 'small text-muted mb-2');
+            line.textContent = (block.label || '日期') + '：' + new Date().toLocaleDateString('zh-CN');
+            parent.appendChild(line);
+        }
+    }
+
+    function renderField(parent, block) {
+        var input = block.input || '';
+        var name = block.name || '';
+        if (input === 'standard' && name === 'school') return; // 学校统一在顶部选择
+
+        var wrap = el('div', 'mb-2');
+        var label = el('label', 'form-label');
+        label.textContent = (block.label || name) + (block.required ? ' *' : '');
+        wrap.appendChild(label);
+
+        if (input === 'standard' && name === 'grade') {
+            var sel = el('select', 'form-select');
+            sel.id = 'field-grade';
+            sel.setAttribute('data-field', 'grade');
+            sel.required = !!block.required;
+            sel.appendChild(option('', '请选择'));
+            wrap.appendChild(sel);
+        } else if (input === 'standard' && name === 'class') {
+            var ci = el('input', 'form-control');
+            ci.type = 'text';
+            ci.setAttribute('data-field', 'class');
+            ci.required = !!block.required;
+            ci.placeholder = block.placeholder || '如：2班';
+            wrap.appendChild(ci);
+        } else if (input === 'select') {
+            var ss = el('select', 'form-select');
+            ss.setAttribute('data-field', name);
+            ss.required = !!block.required;
+            ss.appendChild(option('', '请选择'));
+            (block.options || []).forEach(function (o) { ss.appendChild(option(o, o)); });
+            wrap.appendChild(ss);
+        } else if (input === 'multiselect') {
+            var box = el('div', '');
+            (block.options || []).forEach(function (o) {
+                var lbl = el('label', 'd-block small');
+                var cb = el('input', 'me-1');
+                cb.type = 'checkbox';
+                cb.value = o;
+                cb.setAttribute('data-field', name);
+                cb.setAttribute('data-multiselect', '1');
+                lbl.appendChild(cb);
+                lbl.appendChild(document.createTextNode(o));
+                box.appendChild(lbl);
+            });
+            wrap.appendChild(box);
+        } else {
+            var inp = el('input', 'form-control');
+            inp.type = input === 'phone' ? 'tel' : (input === 'date' ? 'date' : 'text');
+            inp.setAttribute('data-field', name);
+            if (input === 'phone') inp.setAttribute('inputmode', 'numeric');
+            if (block.placeholder) inp.placeholder = block.placeholder;
+            if (block.maxLength) inp.maxLength = block.maxLength;
+            inp.required = !!block.required;
+            wrap.appendChild(inp);
+        }
+        parent.appendChild(wrap);
+    }
+
+    // ===== 签字画板（Pointer Events + devicePixelRatio） =====
+    function renderSignature(parent, block) {
+        var wrap = el('div', 'mb-3');
+        var label = el('div', 'form-label');
+        label.textContent = (block.label || '签名') + (block.required ? ' *' : '');
+        var canvas = el('canvas');
+        canvas.className = 'signature-canvas';
+        canvas.style.cssText = 'width:100%;height:160px;border:1px dashed #adb5bd;border-radius:8px;'
+            + 'background:#fff;touch-action:none;display:block;';
+        var hint = el('div', 'text-muted small mt-1');
+        hint.textContent = '请在框内手写签名';
+        var clearBtn = el('button', 'btn btn-sm btn-outline-secondary mt-1');
+        clearBtn.type = 'button';
+        clearBtn.textContent = '清除重写';
+        wrap.appendChild(label);
+        wrap.appendChild(canvas);
+        wrap.appendChild(hint);
+        wrap.appendChild(clearBtn);
+        parent.appendChild(wrap);
+        setupSignature(canvas, clearBtn, !!block.required);
+    }
+
+    function setupSignature(canvas, clearBtn, required) {
+        var ctx = canvas.getContext('2d');
+        var drawing = false;
+        var drawn = false;
+
+        function scale() {
+            var ratio = window.devicePixelRatio || 1;
+            var rect = canvas.getBoundingClientRect();
+            var w = rect.width || 300;
+            var h = rect.height || 160;
+            canvas.width = Math.round(w * ratio);
+            canvas.height = Math.round(h * ratio);
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = '#111';
+        }
+        function pos(e) {
+            var r = canvas.getBoundingClientRect();
+            return { x: e.clientX - r.left, y: e.clientY - r.top };
+        }
+        function clear() {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+            drawn = false;
+        }
+
+        scale();
+        // 屏幕旋转/尺寸变化时重置画板（避免拉伸失真）
+        window.addEventListener('resize', function () { scale(); drawn = false; });
+
+        canvas.addEventListener('pointerdown', function (e) {
+            drawing = true;
+            drawn = true;
+            if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+            var p = pos(e);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            e.preventDefault();
+        });
+        canvas.addEventListener('pointermove', function (e) {
+            if (!drawing) return;
+            var p = pos(e);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+            e.preventDefault();
+        });
+        canvas.addEventListener('pointerup', function () { drawing = false; });
+        canvas.addEventListener('pointercancel', function () { drawing = false; });
+        canvas.addEventListener('pointerleave', function () { drawing = false; });
+        clearBtn.addEventListener('click', clear);
+
+        signatureState = {
+            canvas: canvas,
+            required: required,
+            isDrawn: function () { return drawn; }
+        };
+    }
+
+    // ===== 年级联动 =====
+    function populateGrades(grades) {
+        var sel = document.getElementById('field-grade');
+        if (!sel) return;
+        var prev = sel.value;
+        sel.innerHTML = '';
+        var list = grades || [];
+        sel.appendChild(option('', list.length ? '请选择' : '请先选择学校'));
+        list.forEach(function (g) { sel.appendChild(option(g, g)); });
+        if (list.indexOf(prev) >= 0) sel.value = prev;
+    }
+
+    function updateSupervisionPhone(phone) {
+        var text = (phone && phone.length) ? phone : '—';
+        var phoneEl = document.getElementById('supervisionPhone');
+        if (phoneEl) phoneEl.textContent = text;
+        document.querySelectorAll('[data-phone-source]').forEach(function (n) {
+            n.textContent = text;
+        });
+    }
+
+    function refreshSchoolInfo(query) {
+        fetch('/api/doc/school-info?qrCodeId=' + encodeURIComponent(qrCodeId) + query)
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                updateSupervisionPhone(d.supervisionPhone);
+                populateGrades(d.grades || []);
+                if (d.schoolId) currentAllianceSchoolId = d.schoolId;
+            })
+            .catch(function () { /* 保持当前展示 */ });
+    }
+
+    // ===== 县区码三级级联（复用既有接口） =====
+    function pinyinInitials(name) {
+        try { return window.pinyinPro.pinyin(name, { pattern: 'first', toneType: 'none', type: 'array' }).join(''); }
+        catch (e) { return ''; }
+    }
+    function pinyinFull(name) {
+        try { return window.pinyinPro.pinyin(name, { toneType: 'none', type: 'array' }).join(''); }
+        catch (e) { return ''; }
+    }
+
+    function setupCountyCascade() {
+        document.querySelectorAll('#stageButtons .stage-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                selectedStage = btn.dataset.stage;
+                selectedSchool = null;
+                currentCountySchool = null;
+                document.querySelectorAll('#stageButtons .stage-btn').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+                document.getElementById('schoolSearchBox').style.display = '';
+                document.getElementById('schoolSearch').value = '';
+                updateSupervisionPhone('');
+                loadSchools(selectedStage);
+                loadGrades(selectedStage);
+            });
+        });
+        document.getElementById('schoolSearch').addEventListener('input', function () {
+            renderSchools(this.value.trim().toLowerCase());
+        });
+    }
+
+    function loadSchools(stage) {
+        fetch('/api/form/schools?qrCodeId=' + encodeURIComponent(qrCodeId)
+            + '&category=' + encodeURIComponent(stage))
+            .then(function (r) { return r.json(); })
+            .then(function (d) { allSchools = d.schools || []; renderSchools(''); })
+            .catch(function () { allSchools = []; renderSchools(''); });
+    }
+
+    function renderSchools(query) {
+        var list = document.getElementById('schoolList');
+        if (!list) return;
+        list.innerHTML = '';
+        var filtered = allSchools;
+        if (query) {
+            filtered = allSchools.filter(function (s) {
+                var name = (s.schoolName || '').toLowerCase();
+                return name.indexOf(query) >= 0
+                    || pinyinInitials(s.schoolName || '').toLowerCase().indexOf(query) >= 0
+                    || pinyinFull(s.schoolName || '').toLowerCase().indexOf(query) >= 0;
+            });
+        }
+        filtered.forEach(function (s) {
+            var item = el('div', 'school-item'
+                + (selectedSchool && selectedSchool.schoolId === s.schoolId ? ' selected' : ''));
+            item.textContent = s.schoolName;
+            item.addEventListener('click', function () {
+                selectedSchool = s;
+                currentCountySchool = { schoolId: s.schoolId, schoolName: s.schoolName };
+                renderSchools(document.getElementById('schoolSearch').value.trim().toLowerCase());
+                refreshSchoolInfo('&schoolId=' + encodeURIComponent(s.schoolId));
+            });
+            list.appendChild(item);
+        });
+    }
+
+    function loadGrades(stage) {
+        fetch('/api/form/grades?category=' + encodeURIComponent(stage))
+            .then(function (r) { return r.json(); })
+            .then(function (d) { populateGrades(d.grades || []); })
+            .catch(function () { populateGrades([]); });
+    }
+
+    // ===== 联盟码学校选择 =====
+    function setupAlliancePicker() {
+        var sel = document.getElementById('allianceSchoolSelect');
+        if (!sel) return;
+        sel.addEventListener('change', function () {
+            currentAllianceSchoolId = '';
+            if (sel.value) {
+                refreshSchoolInfo('&schoolName=' + encodeURIComponent(sel.value));
+            } else {
+                updateSupervisionPhone('');
+                populateGrades([]);
+            }
+        });
+    }
+
+    // ===== 提交 =====
+    function showError(text) {
+        var msg = document.getElementById('submitMsg');
+        msg.style.display = '';
+        msg.className = 'text-center mt-2 text-danger';
+        msg.textContent = text;
+    }
+
+    function collectSchool() {
+        if (schoolMode === 'LOCKED') {
+            return { schoolId: lockedInfo.schoolId || '', schoolName: lockedInfo.schoolName || '' };
+        }
+        if (schoolMode === 'COUNTY') {
+            if (!currentCountySchool) return null;
+            return { schoolId: currentCountySchool.schoolId, schoolName: currentCountySchool.schoolName };
+        }
+        if (schoolMode === 'ALLIANCE') {
+            var v = document.getElementById('allianceSchoolSelect').value;
+            if (!v) return null;
+            return { schoolId: currentAllianceSchoolId || '', schoolName: v };
+        }
+        return { schoolId: '', schoolName: '' };
+    }
+
+    document.getElementById('docForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var msg = document.getElementById('submitMsg');
+        msg.style.display = 'none';
+
+        var school = collectSchool();
+        if (!school) { showError('请选择学校'); return; }
+
+        var fieldData = {};
+        document.querySelectorAll('[data-field]').forEach(function (inp) {
+            var name = inp.getAttribute('data-field');
+            if (inp.getAttribute('data-multiselect')) {
+                if (inp.checked) {
+                    if (!fieldData[name]) fieldData[name] = [];
+                    fieldData[name].push(inp.value);
+                }
+            } else {
+                fieldData[name] = inp.value;
+            }
+        });
+
+        // 多选必填校验
+        var missing = null;
+        (schema.sections || []).forEach(function (section) {
+            (section.blocks || []).forEach(function (block) {
+                if (block && block.type === 'field' && block.input === 'multiselect'
+                    && block.required && (!fieldData[block.name] || !fieldData[block.name].length)) {
+                    missing = '请选择' + (block.label || block.name);
+                }
+            });
+        });
+        if (missing) { showError(missing); return; }
+
+        // 同意勾选
+        var consent = {};
+        var consentMissing = false;
+        document.querySelectorAll('[data-consent]').forEach(function (cb) {
+            var key = cb.getAttribute('data-consent');
+            consent[key] = !!cb.checked;
+            if (cb.getAttribute('data-consent-required') === '1' && !cb.checked) {
+                consentMissing = true;
+            }
+        });
+        if (consentMissing) { showError('请勾选同意项'); return; }
+
+        // 签字
+        var signatureDataUrl = '';
+        if (signatureState) {
+            if (signatureState.required && !signatureState.isDrawn()) { showError('请签名'); return; }
+            if (signatureState.isDrawn()) {
+                signatureDataUrl = signatureState.canvas.toDataURL('image/png');
+            }
+        }
+
+        var body = {
+            qrCodeId: Number(qrCodeId),
+            customerId: Number(customerId),
+            sig: sig,
+            schoolId: school.schoolId || null,
+            schoolName: school.schoolName || null,
+            fieldData: fieldData,
+            signatureDataUrl: signatureDataUrl || null,
+            consent: consent
+        };
+
+        var btn = document.getElementById('submitBtn');
+        btn.disabled = true;
+        btn.textContent = '提交中...';
+        fetch('/api/doc/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d && d.success && d.documentUrl) {
+                window.location.href = d.documentUrl;
+                return;
+            }
+            btn.disabled = false;
+            btn.textContent = '提交并签署';
+            showError((d && d.error) ? d.error : '提交失败，请稍后重试');
+        }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = '提交并签署';
+            showError('网络异常，请稍后重试');
+        });
+    });
+
+    // ===== 初始化 =====
+    renderSchema();
+    if (schoolMode === 'LOCKED') {
+        populateGrades(lockedInfo.grades || []);
+    } else {
+        populateGrades([]);
+    }
+    if (schoolMode === 'COUNTY') {
+        setupCountyCascade();
+    } else if (schoolMode === 'ALLIANCE') {
+        setupAlliancePicker();
+    }
+</script>
+</body>
+</html>

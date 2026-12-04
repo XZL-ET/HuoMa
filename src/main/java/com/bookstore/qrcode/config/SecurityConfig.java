@@ -41,6 +41,8 @@ public class SecurityConfig {
                         .ignoringRequestMatchers("/api/wecom/callback/**")
                         // H5 收集表单提交无 CSRF token
                         .ignoringRequestMatchers("/api/form/submit")
+                        // 家长文书提交无 CSRF token
+                        .ignoringRequestMatchers("/api/doc/submit")
                         // 补发表单提交无 CSRF token
                         .ignoringRequestMatchers("/api/form/resend-submit")
                         // 管理后台内部 API（活码操作 / 在职继承等），页面内 fetch() 调用无 CSRF token
@@ -68,6 +70,8 @@ public class SecurityConfig {
                         .requestMatchers("/form/**", "/api/form/submit",
                                 "/api/form/schools", "/api/form/grades",
                                 "/api/form/resend-submit").permitAll()
+                        // 家长端文书填写页/成稿页与学校信息接口：凭签名或不可猜令牌访问，无需登录
+                        .requestMatchers("/doc/**", "/api/doc/**").permitAll()
                         // 下载中心全部路径：由 DownloadAuthenticationFilter 独立处理认证
                         .requestMatchers("/download/**").permitAll()
                         // 用户管理：仅 admin 可访问

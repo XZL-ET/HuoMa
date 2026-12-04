@@ -1,0 +1,77 @@
+<!-- doc/signed.html — standalone, no layout (customer-facing) -->
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+    <title>确认单 · 甘肃省新华书店</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background:#f5f6fa; }
+        .org-topbar { background: linear-gradient(135deg, #1a5276 0%, #2980b9 100%); color: white; padding: 8px 16px; text-align: center; }
+        .org-topbar .brand-name { font-size: 0.9rem; font-weight: 700; letter-spacing: 1px; }
+        .org-topbar .brand-sub { font-size: 0.7rem; opacity: 0.85; margin-top: 1px; }
+        .doc-title { color:#1a5276; font-weight:700; }
+        .info-table th { width:30%; color:#666; font-weight:500; background:#fafbfc; }
+        .info-table td { color:#333; }
+        .org-footer { text-align: center; padding: 10px 12px 16px; color: #999; font-size: 0.7rem; line-height: 1.6; }
+        .org-footer a { color: #2980b9; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="org-topbar">
+    <div class="brand-name">甘肃省新华书店</div>
+    <div class="brand-sub">教材发行服务</div>
+</div>
+<div class="container py-3" style="max-width:500px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-3">
+            <h5 class="text-center doc-title mb-2" th:text="${title}">确认单</h5>
+
+            <div class="alert alert-warning small mb-3" th:if="${voided}">
+                该确认单已作废，请联系老师重新签署。
+            </div>
+            <div class="alert alert-success small mb-3" th:unless="${voided}">
+                您已成功签署，以下为确认单信息。
+            </div>
+
+            <table class="table table-sm table-bordered info-table mb-3">
+                <tbody>
+                <tr>
+                    <th>学生姓名</th>
+                    <td th:text="${studentName != null and !studentName.isEmpty() ? studentName : '—'}">—</td>
+                </tr>
+                <tr>
+                    <th>学校</th>
+                    <td th:text="${schoolName != null and !schoolName.isEmpty() ? schoolName : '—'}">—</td>
+                </tr>
+                <tr>
+                    <th>年级</th>
+                    <td th:text="${grade != null and !grade.isEmpty() ? grade : '—'}">—</td>
+                </tr>
+                <tr>
+                    <th>班级</th>
+                    <td th:text="${className != null and !className.isEmpty() ? className : '—'}">—</td>
+                </tr>
+                <tr>
+                    <th>签署时间</th>
+                    <td th:text="${submittedAtText != null and !submittedAtText.isEmpty() ? submittedAtText : '—'}">—</td>
+                </tr>
+                </tbody>
+            </table>
+
+            <a class="btn btn-primary w-100" th:unless="${voided}" th:href="${fileUrl}"
+               target="_blank" rel="noopener">查看/下载确认单</a>
+            <a class="btn btn-primary w-100" th:if="${voided and reSignUrl != null}" th:href="${reSignUrl}">
+                重新签署
+            </a>
+        </div>
+    </div>
+    <div class="org-footer">
+        <strong style="color:#555;">甘肃省新华书店有限责任公司</strong><br>
+        官网：<a href="https://www.gsxhsd.com" target="_blank" rel="noopener">www.gsxhsd.com</a><br>
+        <span style="color:#bbb;">如有疑问请联系各区县新华书店</span>
+    </div>
+</div>
+</body>
+</html>

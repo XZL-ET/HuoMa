@@ -1,0 +1,50 @@
+<!-- doc/already-signed.html — standalone, no layout (customer-facing) -->
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+    <title>已签署学生 · 甘肃省新华书店</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background:#f5f6fa; }
+        .org-topbar { background: linear-gradient(135deg, #1a5276 0%, #2980b9 100%); color: white; padding: 8px 16px; text-align: center; }
+        .org-topbar .brand-name { font-size: 0.9rem; font-weight: 700; letter-spacing: 1px; }
+        .org-topbar .brand-sub { font-size: 0.7rem; opacity: 0.85; margin-top: 1px; }
+        .signed-row { border:1px solid #eef0f3; border-radius:10px; padding:10px 12px; margin-bottom:8px; background:#fff; }
+        .signed-row .student { font-weight:700; color:#1a5276; }
+        .signed-row .school { color:#555; font-size:0.85rem; margin-top:2px; }
+        .signed-row .time { color:#999; font-size:0.75rem; margin-top:4px; }
+        .org-footer { text-align: center; padding: 10px 12px 16px; color: #999; font-size: 0.7rem; line-height: 1.6; }
+        .org-footer a { color: #2980b9; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="org-topbar">
+    <div class="brand-name">甘肃省新华书店</div>
+    <div class="brand-sub">教材发行服务</div>
+</div>
+<div class="container py-3" style="max-width:500px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-3">
+            <h5 class="text-center mb-1">已签署学生</h5>
+            <p class="text-center text-muted small mb-3">您已为以下学生签署确认单，可点击查看</p>
+
+            <div class="signed-row" th:each="row : ${rows}">
+                <div class="student" th:text="${row.studentName != null and !row.studentName.isEmpty() ? row.studentName : '（未命名学生）'}">学生</div>
+                <div class="school" th:text="${row.schoolLine}">学校 · 年级 · 班级</div>
+                <div class="time" th:text="${'签署时间：' + row.signedAtText}">签署时间</div>
+                <a class="btn btn-sm btn-outline-primary mt-2" th:href="${row.signedUrl}" target="_blank" rel="noopener">查看确认单</a>
+            </div>
+
+            <a class="btn btn-primary w-100 mt-2" th:href="${addUrl}">为另一位学生签署</a>
+        </div>
+    </div>
+    <div class="org-footer">
+        <strong style="color:#555;">甘肃省新华书店有限责任公司</strong><br>
+        官网：<a href="https://www.gsxhsd.com" target="_blank" rel="noopener">www.gsxhsd.com</a><br>
+        <span style="color:#bbb;">如有疑问请联系各区县新华书店</span>
+    </div>
+</div>
+</body>
+</html>
