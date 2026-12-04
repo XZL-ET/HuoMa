@@ -119,6 +119,13 @@ public class DocStatsService {
             .stream().map(this::toDetailRow).toList();
     }
 
+    /** 已作废明细分页（恢复入口，筛选维度与明细一致）。 */
+    public Page<DetailRow> voidedDetails(DocStatsFilter filter, Pageable pageable) {
+        DocStatsFilter f = swapIfNeeded(filter);
+        return repository.searchVoided(f.city(), f.district(), f.school(), f.grade(), f.className(),
+            startOfDay(f.from()), exclusiveEnd(f.to()), pageable).map(this::toDetailRow);
+    }
+
     // ==================== 疑似重复 ====================
 
     /**
@@ -139,13 +146,13 @@ public class DocStatsService {
             String studentNameNorm = (String) row[3];
             addGroup(groups, seen, repository
                 .findBySchoolNameAndGradeAndClassNameAndStudentNameNormAndVoidedFalse(
-                    school, grade, className, studentNameNorm));
+                    school, grade, className, studentNameNorm, from));
         }
         for (Object[] row : repository.findDuplicateCustomerQr(from)) {
             Long customerId = asLong(row[0]);
             Long qrCodeId = asLong(row[1]);
             addGroup(groups, seen,
-                repository.findByCustomerIdAndQrCodeIdAndVoidedFalse(customerId, qrCodeId));
+                repository.findByCustomerIdAndQrCodeIdAndVoidedFalse(customerId, qrCodeId, from));
         }
         return groups;
     }
@@ -204,6 +211,11 @@ public class DocStatsService {
             .orElseThrow(() -> new IllegalArgumentException("提交不存在"));
         if (!Boolean.TRUE.equals(submission.getVoided())) {
             throw new IllegalArgumentException("该提交未作废");
+        }
+        if (submission.getCustomerId() == null || submission.getQrCodeId() == null
+            || submission.getStudentNameNorm() == null
+            || submission.getStudentNameNorm().isBlank()) {
+            throw new IllegalArgumentException("该提交缺少客户、活码或学生姓名，无法恢复");
         }
         String dedupKey = submission.getCustomerId() + ":" + submission.getQrCodeId() + ":"
             + submission.getStudentNameNorm();

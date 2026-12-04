@@ -29,8 +29,15 @@ public interface DocSubmissionRepository extends JpaRepository<DocSubmission, Lo
     /** 某客户在某活码下的全部有效提交，按提交时间升序。 */
     List<DocSubmission> findByCustomerIdAndQrCodeIdAndVoidedFalseOrderBySubmittedAtAsc(Long customerId, Long qrCodeId);
 
-    /** 某客户在某活码下的全部有效提交（疑似重复排查用）。 */
-    List<DocSubmission> findByCustomerIdAndQrCodeIdAndVoidedFalse(Long customerId, Long qrCodeId);
+    /** 某客户在某活码下的有效提交（疑似重复排查用，{@code from} 为空不限时间）。 */
+    @Query("SELECT d FROM DocSubmission d WHERE d.voided = false "
+        + "AND d.customerId = :customerId AND d.qrCodeId = :qrCodeId "
+        + "AND (:from IS NULL OR d.submittedAt >= :from) "
+        + "ORDER BY d.submittedAt DESC")
+    List<DocSubmission> findByCustomerIdAndQrCodeIdAndVoidedFalse(
+        @Param("customerId") Long customerId,
+        @Param("qrCodeId") Long qrCodeId,
+        @Param("from") LocalDateTime from);
 
     /** 是否已存在该去重键的有效提交占位。 */
     boolean existsByDedupKey(String dedupKey);
@@ -160,16 +167,43 @@ public interface DocSubmissionRepository extends JpaRepository<DocSubmission, Lo
         + "ORDER BY count(d) DESC")
     List<Object[]> findDuplicateCustomerQr(@Param("from") LocalDateTime from);
 
-    /** 按「学校+年级+班级+规范化姓名」取同组有效提交（支持 grade/className 为 NULL）。 */
+    /**
+     * 按「学校+年级+班级+规范化姓名」取同组有效提交（支持 grade/className 为 NULL）。
+     *
+     * <p>{@code from} 与分组查询保持同一时间窗，避免把窗口外的旧提交混入疑似重复组。</p>
+     */
     @Query("SELECT d FROM DocSubmission d WHERE d.voided = false "
         + "AND ((:schoolName IS NULL AND d.schoolName IS NULL) OR d.schoolName = :schoolName) "
         + "AND ((:grade IS NULL AND d.grade IS NULL) OR d.grade = :grade) "
         + "AND ((:className IS NULL AND d.className IS NULL) OR d.className = :className) "
         + "AND d.studentNameNorm = :studentNameNorm "
+        + "AND (:from IS NULL OR d.submittedAt >= :from) "
         + "ORDER BY d.submittedAt DESC")
     List<DocSubmission> findBySchoolNameAndGradeAndClassNameAndStudentNameNormAndVoidedFalse(
         @Param("schoolName") String schoolName,
         @Param("grade") String grade,
         @Param("className") String className,
-        @Param("studentNameNorm") String studentNameNorm);
+        @Param("studentNameNorm") String studentNameNorm,
+        @Param("from") LocalDateTime from);
+
+    // ==================== 已作废（恢复入口） ====================
+
+    /** 分页查询已作废提交，筛选维度与明细一致，按作废时间倒序。 */
+    @Query("SELECT d FROM DocSubmission d WHERE d.voided = true "
+        + "AND (:city IS NULL OR d.regionCity = :city) "
+        + "AND (:district IS NULL OR d.regionDistrict = :district) "
+        + "AND (:school IS NULL OR d.schoolName = :school) "
+        + "AND (:grade IS NULL OR d.grade = :grade) "
+        + "AND (:className IS NULL OR d.className = :className) "
+        + "AND (:from IS NULL OR d.submittedAt >= :from) "
+        + "AND (:toExclusive IS NULL OR d.submittedAt < :toExclusive) "
+        + "ORDER BY d.voidedAt DESC")
+    Page<DocSubmission> searchVoided(@Param("city") String city,
+                                     @Param("district") String district,
+                                     @Param("school") String school,
+                                     @Param("grade") String grade,
+                                     @Param("className") String className,
+                                     @Param("from") LocalDateTime from,
+                                     @Param("toExclusive") LocalDateTime toExclusive,
+                                     Pageable pageable);
 }

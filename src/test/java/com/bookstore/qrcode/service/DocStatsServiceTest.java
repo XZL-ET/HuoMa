@@ -13,12 +13,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -136,6 +139,46 @@ class DocStatsServiceTest {
         assertThat(saved.getVoidReason()).isNull();
 
         verify(operationLogService).log("admin", "restore", "doc_submission", "10", "恢复文书提交");
+    }
+
+    @Test
+    @DisplayName("恢复时缺少活码被拒绝，不拼接 null 去重键")
+    void 恢复时缺少活码被拒绝() {
+        DocSubmission voided = submission();
+        voided.setVoided(true);
+        voided.setDedupKey(null);
+        voided.setQrCodeId(null);
+        when(repository.findById(10L)).thenReturn(Optional.of(voided));
+
+        assertThatThrownBy(() -> service.restoreSubmission(10L, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("缺少");
+        verify(repository, never()).findByDedupKey(anyString());
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("疑似重复组内明细沿用分组时间窗")
+    void 疑似重复组内明细沿用分组时间窗() {
+        DocSubmission a = submission();
+        a.setId(1L);
+        DocSubmission b = submission();
+        b.setId(2L);
+        when(repository.findDuplicateStudents(any()))
+            .thenReturn(List.<Object[]>of(new Object[]{"城关一中", "七年级", "一班", "张三"}));
+        when(repository.findDuplicateCustomerQr(any())).thenReturn(List.of());
+        when(repository.findBySchoolNameAndGradeAndClassNameAndStudentNameNormAndVoidedFalse(
+            eq("城关一中"), eq("七年级"), eq("一班"), eq("张三"), any()))
+            .thenReturn(List.of(a, b));
+
+        service.suspicious(30);
+
+        ArgumentCaptor<LocalDateTime> fromCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(repository).findDuplicateStudents(fromCaptor.capture());
+        LocalDateTime window = fromCaptor.getValue();
+        assertThat(window).isNotNull();
+        verify(repository).findBySchoolNameAndGradeAndClassNameAndStudentNameNormAndVoidedFalse(
+            eq("城关一中"), eq("七年级"), eq("一班"), eq("张三"), eq(window));
     }
 
     @Test

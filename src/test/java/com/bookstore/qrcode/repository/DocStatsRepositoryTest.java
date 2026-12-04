@@ -5,6 +5,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 
@@ -115,5 +117,32 @@ class DocStatsRepositoryTest {
         assertThat(((Number) row[0]).longValue()).isEqualTo(5L);
         assertThat(((Number) row[1]).longValue()).isEqualTo(9L);
         assertThat(((Number) row[2]).longValue()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("已作废分页只返回作废行，按作废时间倒序且支持筛选")
+    void 已作废分页只返回作废行并支持筛选() {
+        repo.saveAndFlush(sub(1L, 10L, "张三", false, AT));
+
+        DocSubmission firstVoided = sub(2L, 10L, "李四", true, AT);
+        firstVoided.setVoidReason("重复签署");
+        firstVoided.setVoidedAt(AT.plusHours(1));
+        firstVoided = repo.saveAndFlush(firstVoided);
+
+        DocSubmission secondVoided = sub(3L, 10L, "王五", true, AT);
+        secondVoided.setVoidReason("信息有误");
+        secondVoided.setVoidedAt(AT.plusHours(2));
+        secondVoided = repo.saveAndFlush(secondVoided);
+
+        Page<DocSubmission> page = repo.searchVoided(null, null, null, null, null, null, null,
+            PageRequest.of(0, 30));
+
+        assertThat(page.getTotalElements()).isEqualTo(2L);
+        assertThat(page.getContent()).extracting(DocSubmission::getId)
+            .containsExactly(secondVoided.getId(), firstVoided.getId());
+
+        Page<DocSubmission> filtered = repo.searchVoided(null, "七里河区", null, null, null,
+            null, null, PageRequest.of(0, 30));
+        assertThat(filtered.getContent()).isEmpty();
     }
 }

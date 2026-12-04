@@ -33,7 +33,8 @@ import java.util.Map;
  * {@code preset=semester} 覆盖显式日期。疑似重复视图（{@code view=suspicious}）按
  * 「同校同年级同班同姓名」「同客户同活码」两组规则列出多份提交。</p>
  *
- * <p>导出链接已按当前筛选参数生成，实际导出端点在后续任务实现。</p>
+ * <p>「已作废」视图（{@code view=voided}）沿用相同筛选条件列出已作废提交并提供恢复入口。
+ * 导出链接（{@code /export.xlsx}、{@code /export.zip}）携带当前筛选参数（不含 view）。</p>
  *
  * @author Bookstore Dev
  * @since 2026-12-04
@@ -80,6 +81,7 @@ public class AdminDocStatsController {
             semesterPreset, LocalDate.now());
 
         boolean suspiciousView = "suspicious".equals(view);
+        boolean voidedView = "voided".equals(view);
         if (suspiciousView) {
             Integer suspiciousDays = all ? null
                 : (days == null || days <= 0 ? DEFAULT_SUSPICIOUS_DAYS : days);
@@ -87,11 +89,18 @@ public class AdminDocStatsController {
             model.addAttribute("days", days == null ? DEFAULT_SUSPICIOUS_DAYS : days);
             model.addAttribute("all", all);
             model.addAttribute("isSuspicious", true);
+            model.addAttribute("isVoided", false);
+        } else if (voidedView) {
+            model.addAttribute("voidedPage", statsService.voidedDetails(filter,
+                PageRequest.of(Math.max(0, page), PAGE_SIZE)));
+            model.addAttribute("isSuspicious", false);
+            model.addAttribute("isVoided", true);
         } else {
             model.addAttribute("summaries", statsService.summary(filter));
             model.addAttribute("detailsPage",
                 statsService.details(filter, PageRequest.of(Math.max(0, page), PAGE_SIZE)));
             model.addAttribute("isSuspicious", false);
+            model.addAttribute("isVoided", false);
         }
 
         model.addAttribute("view", view);
@@ -105,11 +114,16 @@ public class AdminDocStatsController {
         model.addAttribute("semesterPreset", semesterPreset);
         model.addAttribute("page", Math.max(0, page));
 
-        // 分页/导出链接保留当前筛选条件（不含 page）
+        // 分页/导出链接保留当前筛选条件（不含 page）；导出不携带 view/days/all。
         String filterQuery = buildFilterQuery(filter.city(), filter.district(), filter.school(),
-            filter.grade(), filter.className(), filter.from(), filter.to(), view);
+            filter.grade(), filter.className(), filter.from(), filter.to());
+        String pageQuery = filterQuery;
+        if (view != null && !view.isBlank()) {
+            pageQuery = pageQuery.isEmpty() ? "view=" + urlEncode(view)
+                : pageQuery + "&view=" + urlEncode(view);
+        }
         model.addAttribute("pageBase", "/admin/doc-stats?"
-            + (filterQuery.isEmpty() ? "" : filterQuery + "&"));
+            + (pageQuery.isEmpty() ? "" : pageQuery + "&"));
         model.addAttribute("exportQuery", filterQuery.isEmpty() ? "" : "?" + filterQuery);
 
         populateFilterOptions(model);
@@ -220,9 +234,9 @@ public class AdminDocStatsController {
             .append(URLEncoder.encode(value, StandardCharsets.UTF_8));
     }
 
-    /** 拼接当前筛选条件的查询串（不含 page），各段以 {@code &} 分隔。 */
+    /** 拼接当前筛选条件的查询串（不含 page 与 view），各段以 {@code &} 分隔。 */
     private static String buildFilterQuery(String city, String district, String school, String grade,
-                                           String className, LocalDate from, LocalDate to, String view) {
+                                           String className, LocalDate from, LocalDate to) {
         StringBuilder sb = new StringBuilder();
         appendQueryPart(sb, "city", city);
         appendQueryPart(sb, "district", district);
@@ -235,7 +249,6 @@ public class AdminDocStatsController {
         if (to != null) {
             appendQueryPart(sb, "to", to.toString());
         }
-        appendQueryPart(sb, "view", view);
         return sb.toString();
     }
 
@@ -246,8 +259,11 @@ public class AdminDocStatsController {
         if (sb.length() > 0) {
             sb.append('&');
         }
-        sb.append(name).append('=')
-            .append(URLEncoder.encode(value, StandardCharsets.UTF_8));
+        sb.append(name).append('=').append(urlEncode(value));
+    }
+
+    private static String urlEncode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private static String blankToNull(String value) {

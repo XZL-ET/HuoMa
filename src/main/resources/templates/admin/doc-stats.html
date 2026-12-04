@@ -12,16 +12,26 @@
             </div>
         </div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-secondary btn-sm" th:href="@{/admin/doc-stats}">
+            <a class="btn btn-sm"
+               th:classappend="${view == null || view.isEmpty()} ? 'btn-secondary' : 'btn-outline-secondary'"
+               th:href="@{/admin/doc-stats}">
                 统计与明细
             </a>
-            <a class="btn btn-outline-warning btn-sm" th:href="@{/admin/doc-stats(view='suspicious')}">
+            <a class="btn btn-sm"
+               th:classappend="${view == 'suspicious'} ? 'btn-warning' : 'btn-outline-warning'"
+               th:href="@{/admin/doc-stats(view='suspicious')}">
                 ⚠️ 疑似重复
+            </a>
+            <a class="btn btn-sm"
+               th:classappend="${view == 'voided'} ? 'btn-danger' : 'btn-outline-danger'"
+               th:href="@{/admin/doc-stats(view='voided')}">
+                🗑 已作废
             </a>
         </div>
     </div>
 
     <form method="get" th:action="@{/admin/doc-stats}" class="row g-2 align-items-end">
+        <input type="hidden" name="view" th:value="${view}">
         <div class="col-md-2">
             <label class="form-label small mb-1">市州</label>
             <select name="city" id="statsCity" class="form-select form-select-sm">
@@ -77,9 +87,9 @@
             <a class="btn btn-outline-secondary btn-sm" th:href="@{/admin/doc-stats}">重置</a>
             <span class="ms-auto d-flex gap-2">
                 <a class="btn btn-outline-success btn-sm"
-                   th:href="@{/admin/doc-stats/export/excel} + ${exportQuery}">⬇️ 导出 Excel</a>
+                   th:href="@{/admin/doc-stats/export.xlsx} + ${exportQuery}">⬇️ 导出 Excel</a>
                 <a class="btn btn-outline-success btn-sm"
-                   th:href="@{/admin/doc-stats/export/zip} + ${exportQuery}">⬇️ 导出 PDF 压缩包</a>
+                   th:href="@{/admin/doc-stats/export.zip} + ${exportQuery}">⬇️ 导出 PDF 压缩包</a>
             </span>
         </div>
     </form>
@@ -164,8 +174,97 @@
     </div>
 </div>
 
+<!-- ===== 已作废视图（恢复入口） ===== -->
+<div th:if="${isVoided}" class="card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h6 class="mb-0">🗑 已作废提交</h6>
+            <div class="form-text mb-0">作废记录不计入统计；可在此恢复（恢复后重新计入统计）。</div>
+        </div>
+        <small class="text-muted"
+               th:text="'共 ' + ${voidedPage.totalElements} + ' 份已作废提交'"></small>
+    </div>
+    <div th:if="${voidedPage.empty}" class="text-muted text-center py-3">
+        当前筛选条件下暂无已作废提交
+    </div>
+    <div class="table-responsive" th:if="${!voidedPage.empty}">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+            <tr>
+                <th>地区</th>
+                <th>学校</th>
+                <th>年级 / 班级</th>
+                <th>学生</th>
+                <th>作废时间</th>
+                <th>作废原因</th>
+                <th>操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="row : ${voidedPage.content}">
+                <td class="small">
+                    <span th:text="${row.submission.regionCity != null ? row.submission.regionCity : '（未填）'}"></span>
+                    <span class="text-muted">/</span>
+                    <span th:text="${row.submission.regionDistrict != null ? row.submission.regionDistrict : '（未填）'}"></span>
+                </td>
+                <td th:text="${row.submission.schoolName != null ? row.submission.schoolName : '（未填）'}"></td>
+                <td>
+                    <span th:text="${row.submission.grade != null ? row.submission.grade : '（未填）'}"></span>
+                    <span class="text-muted">/</span>
+                    <span th:text="${row.submission.className != null ? row.submission.className : '（未填）'}"></span>
+                </td>
+                <td th:text="${row.studentName != null ? row.studentName : row.submission.studentNameNorm}"></td>
+                <td class="text-nowrap small"
+                    th:text="${row.submission.voidedAt != null ? #temporals.format(row.submission.voidedAt, 'yyyy-MM-dd HH:mm') : '—'}"></td>
+                <td class="small" th:text="${row.submission.voidReason != null ? row.submission.voidReason : '—'}"></td>
+                <td>
+                    <form method="post" class="d-inline"
+                          th:action="@{/admin/doc-stats/{id}/restore(id=${row.submission.id})}">
+                        <input type="hidden" th:name="${_csrf?.parameterName}" th:value="${_csrf?.token}">
+                        <input type="hidden" name="city" th:value="${city}">
+                        <input type="hidden" name="district" th:value="${district}">
+                        <input type="hidden" name="school" th:value="${school}">
+                        <input type="hidden" name="grade" th:value="${grade}">
+                        <input type="hidden" name="className" th:value="${className}">
+                        <input type="hidden" name="from" th:value="${from}">
+                        <input type="hidden" name="to" th:value="${to}">
+                        <input type="hidden" name="view" value="voided">
+                        <input type="hidden" name="page" th:value="${page}">
+                        <button type="submit" class="btn btn-sm btn-outline-success">恢复</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 分页 -->
+    <div class="d-flex justify-content-between align-items-center mt-3"
+         th:if="${voidedPage.totalPages > 1}">
+        <small class="text-muted">
+            共 <strong th:text="${voidedPage.totalElements}">0</strong> 条，
+            第 <span th:text="${voidedPage.number + 1}">1</span>/<span
+                th:text="${voidedPage.totalPages}">1</span> 页
+        </small>
+        <nav>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item" th:classappend="${voidedPage.first} ? 'disabled'">
+                    <a class="page-link" th:if="${!voidedPage.first}"
+                       th:href="${pageBase + 'page=' + (voidedPage.number - 1)}">上一页</a>
+                    <span class="page-link" th:if="${voidedPage.first}">上一页</span>
+                </li>
+                <li class="page-item" th:classappend="${voidedPage.last} ? 'disabled'">
+                    <a class="page-link" th:if="${!voidedPage.last}"
+                       th:href="${pageBase + 'page=' + (voidedPage.number + 1)}">下一页</a>
+                    <span class="page-link" th:if="${voidedPage.last}">下一页</span>
+                </li>
+            </ul>
+        </nav>
+    </div>
+</div>
+
 <!-- ===== 统计与明细视图 ===== -->
-<div th:unless="${isSuspicious}">
+<div th:unless="${isSuspicious or isVoided}">
     <!-- 汇总表 -->
     <div class="card p-4 mb-4">
         <h6 class="mb-3">📈 分组汇总</h6>
@@ -249,12 +348,23 @@
                         <span th:if="${row.submission.pdfUrl == null}" class="text-muted">—</span>
                     </td>
                     <td>
-                        <button type="button" class="btn btn-sm btn-outline-danger"
-                                data-bs-toggle="modal" data-bs-target="#voidModal"
-                                th:attr="data-id=${row.submission.id},
-                                         data-name=${row.studentName != null ? row.studentName : row.submission.studentNameNorm}">
-                            作废
-                        </button>
+                        <form method="post" class="d-flex gap-1"
+                              th:action="@{/admin/doc-stats/{id}/void(id=${row.submission.id})}">
+                            <input type="hidden" th:name="${_csrf?.parameterName}" th:value="${_csrf?.token}">
+                            <input type="hidden" name="city" th:value="${city}">
+                            <input type="hidden" name="district" th:value="${district}">
+                            <input type="hidden" name="school" th:value="${school}">
+                            <input type="hidden" name="grade" th:value="${grade}">
+                            <input type="hidden" name="className" th:value="${className}">
+                            <input type="hidden" name="from" th:value="${from}">
+                            <input type="hidden" name="to" th:value="${to}">
+                            <input type="hidden" name="view" th:value="${view}">
+                            <input type="hidden" name="page" th:value="${page}">
+                            <input type="text" name="reason" class="form-control form-control-sm"
+                                   style="width:110px" maxlength="200" required
+                                   placeholder="作废原因" title="作废原因（必填）">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">作废</button>
+                        </form>
                     </td>
                 </tr>
                 </tbody>
@@ -287,41 +397,6 @@
     </div>
 </div>
 
-<!-- ===== 作废原因模态框 ===== -->
-<div class="modal fade" id="voidModal" tabindex="-1">
-    <div class="modal-dialog">
-        <form th:action="@{/admin/doc-stats}" method="post" class="modal-content" id="voidForm">
-            <div class="modal-header">
-                <h5 class="modal-title">作废提交</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <p class="mb-2">
-                    确认作废学生「<strong class="void-target" th:text="'—'"></strong>」的提交？
-                    作废后将从统计中剔除，家长可重新签署。
-                </p>
-                <label class="form-label">作废原因 <span class="text-danger">*</span></label>
-                <textarea name="reason" class="form-control" rows="3" maxlength="200"
-                          required placeholder="请填写作废原因（必填）"></textarea>
-                <!-- 作废后回到当前筛选视图 -->
-                <input type="hidden" name="city" th:value="${city}">
-                <input type="hidden" name="district" th:value="${district}">
-                <input type="hidden" name="school" th:value="${school}">
-                <input type="hidden" name="grade" th:value="${grade}">
-                <input type="hidden" name="className" th:value="${className}">
-                <input type="hidden" name="from" th:value="${from}">
-                <input type="hidden" name="to" th:value="${to}">
-                <input type="hidden" name="view" th:value="${view}">
-                <input type="hidden" name="page" th:value="${page}">
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                <button type="submit" class="btn btn-danger">确认作废</button>
-            </div>
-        </form>
-    </div>
-</div>
-
 <script th:inline="javascript">
     window.DOC_STATS_CITY_DISTRICTS = /*[[${cityDistricts}]]*/ {};
 </script>
@@ -351,23 +426,6 @@
         fillDistricts(distSel.getAttribute('data-current') || '');
         citySel.addEventListener('change', function () {
             fillDistricts('');
-        });
-    }
-
-    // 作废模态框：按行按钮回填提交 ID 与学生姓名
-    var voidModal = document.getElementById('voidModal');
-    if (voidModal) {
-        voidModal.addEventListener('show.bs.modal', function (event) {
-            var btn = event.relatedTarget;
-            if (!btn) return;
-            var id = btn.getAttribute('data-id');
-            var name = btn.getAttribute('data-name') || '';
-            var form = document.getElementById('voidForm');
-            form.action = '/admin/doc-stats/' + id + '/void';
-            var target = voidModal.querySelector('.void-target');
-            if (target) target.textContent = name;
-            var reason = voidModal.querySelector('textarea[name=reason]');
-            if (reason) reason.value = '';
         });
     }
 })();
