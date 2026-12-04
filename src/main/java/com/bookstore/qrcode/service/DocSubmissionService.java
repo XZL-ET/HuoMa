@@ -191,8 +191,9 @@ public class DocSubmissionService {
             return fail(ERROR_ALREADY_SIGNED);
         }
 
-        String schoolPhone = phoneService.findPhone(school.schoolId())
-            .map(String::trim).filter(s -> !s.isEmpty()).orElse(null);
+        String schoolPhone = school.schoolId() == null ? null
+            : phoneService.findPhone(school.schoolId())
+                .map(String::trim).filter(s -> !s.isEmpty()).orElse(null);
         Map<String, Object> archivedFieldData = mergeFieldData(schema, fieldData, school.schoolName(),
             grade, className, req.consent());
         String fieldDataJson;
@@ -440,12 +441,35 @@ public class DocSubmissionService {
                 if (requested == null || !containsSchoolLine(group.getSchoolList(), requested)) {
                     return SchoolResolution.error(ERROR_SELECT_SCHOOL);
                 }
-                return new SchoolResolution(nonBlank(trimmed(req.schoolId())), requested, null, true);
+                // 学校名已校验，但请求里的 schoolId 不可信：按名称在活码地区内解析真实学校。
+                // 解析不到则 schoolId 存 null 且跳过监督电话，绝不回退到客户端值。
+                School real = findSchoolByNameInRegion(qr, requested);
+                if (real == null) {
+                    return new SchoolResolution(null, requested, null, true);
+                }
+                return new SchoolResolution(real.getSchoolId(), nonBlank(trimmed(real.getSchoolName())),
+                    null, true);
             }
         }
 
         // 学校级活码：锁定为活码学校，忽略请求覆盖，防伪造
         return new SchoolResolution(qr.getSchoolId(), qr.getSchoolName(), null, false);
+    }
+
+    /** 在活码所属市州/区县内按学校名精确解析真实学校；未找到返回 null。 */
+    private School findSchoolByNameInRegion(QrCode qr, String schoolName) {
+        List<School> schools = schoolRepo
+            .findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName(
+                qr.getRegionCity(), qr.getRegionDistrict());
+        if (schools == null) {
+            return null;
+        }
+        for (School school : schools) {
+            if (school != null && schoolName.equals(trimmed(school.getSchoolName()))) {
+                return school;
+            }
+        }
+        return null;
     }
 
     /** 与 SchoolSelectionService 的私有逻辑一致：schoolList 一行一个学校名，精确匹配整行。 */

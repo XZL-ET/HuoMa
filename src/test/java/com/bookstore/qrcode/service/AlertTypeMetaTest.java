@@ -57,6 +57,15 @@ class AlertTypeMetaTest {
     }
 
     @Test
+    @DisplayName("文书存档失败：全局条件类，合并键忽略活码（QR 仅在 detail 留痕）")
+    void shouldClassifyDocStorageFailed() {
+        assertThat(AlertTypeMeta.isConditionType("doc_storage_failed")).isTrue();
+        assertThat(AlertTypeMeta.normalizeQr("doc_storage_failed", 3L)).isNull();
+        assertThat(AlertTypeMeta.keyOf("doc_storage_failed", null, 3L))
+            .isEqualTo("doc_storage_failed||");
+    }
+
+    @Test
     @DisplayName("归一化方法返回应写入告警行的值")
     void shouldNormalizeAgentAndQrForRow() {
         assertThat(AlertTypeMeta.normalizeAgent("traffic_spike", "u1")).isNull();

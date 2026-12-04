@@ -300,6 +300,58 @@ class DocSubmissionServiceTest {
         assertThat(service.submit(valid).success()).isTrue();
     }
 
+    @Test
+    void 联盟码忽略请求schoolId并按学校名解析真实学校() {
+        useAllianceCode();
+        School real = School.builder().id(11L).schoolId("SCH-REAL").schoolName("甲学校")
+            .regionCity("兰州市").regionDistrict("城关区").build();
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName(
+            "兰州市", "城关区")).thenReturn(List.of(real));
+        when(phoneService.findPhone("SCH-REAL")).thenReturn(Optional.of("0931-1234567"));
+
+        DocSubmitRequest req = new DocSubmitRequest(QR_ID, CUSTOMER_ID, sig(),
+            "SCH-FOREIGN", "甲学校", baseFieldData("张三"), PNG_DATA_URL, baseConsent());
+
+        assertThat(service.submit(req).success()).isTrue();
+
+        ArgumentCaptor<DocSubmission> captor = ArgumentCaptor.forClass(DocSubmission.class);
+        verify(repo).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSchoolId()).isEqualTo("SCH-REAL");
+        assertThat(captor.getValue().getSchoolName()).isEqualTo("甲学校");
+
+        ArgumentCaptor<DocPdfService.DocPdfContext> pdfCaptor =
+            ArgumentCaptor.forClass(DocPdfService.DocPdfContext.class);
+        verify(pdf).render(pdfCaptor.capture());
+        assertThat(pdfCaptor.getValue().schoolPhone()).isEqualTo("0931-1234567");
+
+        verify(phoneService).findPhone("SCH-REAL");
+        verify(phoneService, never()).findPhone("SCH-FOREIGN");
+    }
+
+    @Test
+    void 联盟码学校无法在地区内解析时存null且跳过监督电话() {
+        useAllianceCode();
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName(
+            "兰州市", "城关区")).thenReturn(List.of());
+
+        DocSubmitRequest req = new DocSubmitRequest(QR_ID, CUSTOMER_ID, sig(),
+            "SCH-FOREIGN", "甲学校", baseFieldData("张三"), PNG_DATA_URL, baseConsent());
+
+        assertThat(service.submit(req).success()).isTrue();
+
+        ArgumentCaptor<DocSubmission> captor = ArgumentCaptor.forClass(DocSubmission.class);
+        verify(repo).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSchoolId()).isNull();
+        assertThat(captor.getValue().getSchoolName()).isEqualTo("甲学校");
+
+        ArgumentCaptor<DocPdfService.DocPdfContext> pdfCaptor =
+            ArgumentCaptor.forClass(DocPdfService.DocPdfContext.class);
+        verify(pdf).render(pdfCaptor.capture());
+        assertThat(pdfCaptor.getValue().schoolPhone()).isNull();
+
+        verify(phoneService, never()).findPhone(any());
+    }
+
     // ==================== 存储失败与转接 ====================
 
     @Test
@@ -416,6 +468,15 @@ class DocSubmissionServiceTest {
             .regionCity("兰州市").regionDistrict("城关区").build();
         when(qrCodeRepo.findById(QR_ID)).thenReturn(Optional.of(countyQr));
         when(schoolSelectionService.isCountyCode(countyQr)).thenReturn(true);
+    }
+
+    private void useAllianceCode() {
+        QrCode allianceQr = QrCode.builder()
+            .id(QR_ID).schoolId("GROUP-9").schoolName("联盟码")
+            .regionCity("兰州市").regionDistrict("城关区").groupId(9L).build();
+        when(qrCodeRepo.findById(QR_ID)).thenReturn(Optional.of(allianceQr));
+        when(groupRepo.findById(9L)).thenReturn(Optional.of(
+            QrCodeGroup.builder().id(9L).schoolList("甲学校\n乙学校").build()));
     }
 
     private School countySchool() {

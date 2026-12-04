@@ -117,7 +117,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
         "deletion_report_fail",
         "daily_anomaly_heal",
         "wechat_48002",
-        "region_media_warm_fail"
+        "region_media_warm_fail",
+        "doc_storage_failed"
     );
 
     /**
