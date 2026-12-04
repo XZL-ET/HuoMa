@@ -79,6 +79,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
             "去活码详情重新配置", AgentAlert.AlertSeverity.high, false),
         new AlertTypeMeta("region_media_warm_fail", "地区欢迎语素材保温失败",
             "去地区欢迎语页重新上传封面", AgentAlert.AlertSeverity.medium, true),
+        new AlertTypeMeta("doc_storage_failed", "文书存档失败",
+            "检查 OSS 配置与网络后通知家长重新签署", AgentAlert.AlertSeverity.high, false),
         // ===== 事件类 =====
         new AlertTypeMeta("add_fail", "加好友失败",
             "去员工管理排查失败原因", AgentAlert.AlertSeverity.high, false),
@@ -147,7 +149,8 @@ public record AlertTypeMeta(String type, String label, String suggestion,
         "employee_departed_service",
         "qr_sync_failed_on_create",
         "qr_service_removed",
-        "region_media_warm_fail"
+        "region_media_warm_fail",
+        "doc_storage_failed"
     );
 
     /** 深链到具体活码（无 id 时回退到活码列表）的类型。 */
