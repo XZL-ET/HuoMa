@@ -542,3 +542,78 @@ CREATE INDEX IF NOT EXISTS idx_cr_status ON customer_relation (status);
 
 -- customer_transfer：复合索引 (customer_id, qr_code_id)
 CREATE INDEX IF NOT EXISTS idx_transfer_customer_qr ON customer_transfer (customer_id, qr_code_id);
+
+-- doc_template：文书模板
+CREATE TABLE IF NOT EXISTS doc_template (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description VARCHAR(500),
+    title VARCHAR(200) NOT NULL,
+    subtitle VARCHAR(200),
+    card_title VARCHAR(100),
+    card_desc VARCHAR(500),
+    card_pic_url VARCHAR(512),
+    schema_json JSON NOT NULL,
+    footer_text VARCHAR(500),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_doc_template_name UNIQUE (name)
+);
+
+-- doc_region_config：地区文书配置
+CREATE TABLE IF NOT EXISTS doc_region_config (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    region_city VARCHAR(50) NOT NULL,
+    region_district VARCHAR(50) NOT NULL,
+    template_id BIGINT NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    variables JSON,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_doc_region UNIQUE (region_city, region_district)
+);
+CREATE INDEX IF NOT EXISTS idx_doc_region_template ON doc_region_config (template_id);
+
+-- school_supervision_phone：学校监督电话
+CREATE TABLE IF NOT EXISTS school_supervision_phone (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    school_id VARCHAR(64) NOT NULL,
+    phone VARCHAR(32),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_school_phone_school UNIQUE (school_id)
+);
+
+-- doc_submission：文书提交记录
+CREATE TABLE IF NOT EXISTS doc_submission (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    template_id BIGINT NOT NULL,
+    region_city VARCHAR(50),
+    region_district VARCHAR(50),
+    customer_id BIGINT NOT NULL,
+    qr_code_id BIGINT,
+    school_id VARCHAR(64),
+    school_name VARCHAR(128),
+    grade VARCHAR(32),
+    class_name VARCHAR(64),
+    student_name_norm VARCHAR(100) NOT NULL,
+    dedup_key VARCHAR(255) UNIQUE,
+    field_data JSON NOT NULL,
+    template_snapshot JSON NOT NULL,
+    region_vars_snapshot JSON NOT NULL,
+    consent_text_snapshot VARCHAR(1000),
+    signature_url VARCHAR(512),
+    signature_key VARCHAR(512),
+    pdf_url VARCHAR(512),
+    pdf_key VARCHAR(512),
+    view_token VARCHAR(64) NOT NULL UNIQUE,
+    voided BOOLEAN NOT NULL DEFAULT FALSE,
+    void_reason VARCHAR(200),
+    voided_by VARCHAR(100),
+    voided_at TIMESTAMP,
+    submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_doc_sub_region_time ON doc_submission (region_city, region_district, submitted_at);
+CREATE INDEX IF NOT EXISTS idx_doc_sub_class ON doc_submission (school_name, grade, class_name);
+CREATE INDEX IF NOT EXISTS idx_doc_sub_student ON doc_submission (school_name, grade, class_name, student_name_norm);
+CREATE INDEX IF NOT EXISTS idx_doc_sub_customer_qr ON doc_submission (customer_id, qr_code_id);
+CREATE INDEX IF NOT EXISTS idx_doc_sub_template ON doc_submission (template_id);
