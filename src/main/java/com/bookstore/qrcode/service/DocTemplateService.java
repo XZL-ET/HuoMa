@@ -6,7 +6,6 @@ import com.bookstore.qrcode.repository.DocRegionConfigRepository;
 import com.bookstore.qrcode.repository.DocTemplateRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,24 +27,11 @@ public class DocTemplateService {
     private final OperationLogService operationLogService;
     private final ObjectMapper objectMapper;
 
-    /**
-     * Spring 注入构造器：{@link DocSchemaParser} 目前不是容器 Bean
-     * （Task 2 以普通类交付），这里用共享的 ObjectMapper 构建一份。
-     */
-    @Autowired
     public DocTemplateService(DocTemplateRepository templateRepo,
                               DocRegionConfigRepository regionConfigRepo,
+                              DocSchemaParser schemaParser,
                               OperationLogService operationLogService,
                               ObjectMapper objectMapper) {
-        this(templateRepo, regionConfigRepo, new DocSchemaParser(objectMapper), operationLogService, objectMapper);
-    }
-
-    /** 测试用构造器：可注入真实或 mock 的 parser。 */
-    DocTemplateService(DocTemplateRepository templateRepo,
-                       DocRegionConfigRepository regionConfigRepo,
-                       DocSchemaParser schemaParser,
-                       OperationLogService operationLogService,
-                       ObjectMapper objectMapper) {
         this.templateRepo = templateRepo;
         this.regionConfigRepo = regionConfigRepo;
         this.schemaParser = schemaParser;

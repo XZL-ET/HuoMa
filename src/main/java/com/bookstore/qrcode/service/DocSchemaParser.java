@@ -7,6 +7,7 @@ import com.bookstore.qrcode.dto.DocSchema.TagRule;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -19,7 +20,11 @@ import java.util.Set;
  * <p>校验失败一律抛 {@link IllegalArgumentException}，消息为中文；模板 JSON 中未知字段会被拒绝
  * （{@code FAIL_ON_UNKNOWN_PROPERTIES=true}）。解析时补默认值：{@code required=false}、
  * {@code date.mode=auto}、{@code field.maxLength=200}。
+ *
+ * <p>作为容器 Bean 供 {@link DocTemplateService}、地区配置与后续提交/PDF 任务注入，
+ * 内部持有一份开启严格反序列化的 {@link ObjectMapper} 副本。
  */
+@Service
 public class DocSchemaParser {
 
     private static final Set<String> TYPES = Set.of(
