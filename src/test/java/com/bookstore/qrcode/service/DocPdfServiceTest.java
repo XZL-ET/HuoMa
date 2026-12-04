@@ -51,7 +51,9 @@ class DocPdfServiceTest {
                 .contains("学生家长自愿购买教辅材料确认书")
                 .contains("张三").contains("七年级").contains("0931-12345678")
                 .contains("https://example.com/catalog.pdf")
-                .contains("我已阅读并同意");
+                .contains("我已阅读并同意")
+                .contains("✓")
+                .doesNotContain("☑");
         }
     }
 

@@ -313,7 +313,7 @@ public class DocPdfService {
             case "link" -> body.append("<p>")
                 .append(labelSpan(block.label()))
                 .append("<span class=\"value\">").append(esc(linkValue(regionVars, block))).append("</span></p>");
-            case "consent" -> body.append("<p class=\"consent\">☑ ").append(esc(block.text())).append("</p>");
+            case "consent" -> body.append("<p class=\"consent\">✓ ").append(esc(block.text())).append("</p>");
             case "signature" -> appendSignature(body, ctx, block);
             case "date" -> body.append("<p>")
                 .append(labelSpan(block.label()))
