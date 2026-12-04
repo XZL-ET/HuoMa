@@ -25,20 +25,29 @@ public class DocDocumentStorageService {
 
     private final FileStorageService fileStorage;
 
-    /** 存储家长签字图（PNG 字节）。OSS 未启用时抛异常。 */
+    /**
+     * 存储家长签字图（PNG 字节）。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。
+     * <p>本方法返回非可选的 {@link FileStorageService.StoredFile}，故空输入在边界处显式拒绝，
+     * 避免向下层 {@link FileStorageService#storeGeneratedFile} 传导出 {@code null} 破坏契约。</p>
+     */
     public FileStorageService.StoredFile storeSignature(byte[] png) {
+        requireNonEmpty(png, "签字图");
         requireOss();
         return fileStorage.storeGeneratedFile(png, DIR_SIGNATURE, "png");
     }
 
-    /** 存储生成的归档 PDF（字节）。OSS 未启用时抛异常。 */
+    /** 存储生成的归档 PDF（字节）。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。 */
     public FileStorageService.StoredFile storePdf(byte[] pdf) {
+        requireNonEmpty(pdf, "归档 PDF");
         requireOss();
         return fileStorage.storeGeneratedFile(pdf, DIR_PDF, "pdf");
     }
 
-    /** 存储运营上传的目录 PDF。OSS 未启用时抛异常。 */
+    /** 存储运营上传的目录 PDF。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。 */
     public FileStorageService.StoredFile storeCatalog(MultipartFile pdf) {
+        if (pdf == null || pdf.isEmpty()) {
+            throw new IllegalArgumentException("目录文件为空，拒绝存储");
+        }
         requireOss();
         return fileStorage.storeDocument(pdf, DIR_CATALOG);
     }
@@ -51,6 +60,12 @@ public class DocDocumentStorageService {
     /** 按存储键删除文书，直接委托 {@link FileStorageService}。 */
     public void deleteByKey(String key) {
         fileStorage.deleteByKey(key);
+    }
+
+    private static void requireNonEmpty(byte[] bytes, String label) {
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException(label + "内容为空，拒绝存储");
+        }
     }
 
     private void requireOss() {
