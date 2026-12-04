@@ -2,6 +2,7 @@ package com.bookstore.qrcode.controller;
 
 import com.bookstore.qrcode.entity.*;
 import com.bookstore.qrcode.repository.*;
+import com.bookstore.qrcode.service.DocRoutingService;
 import com.bookstore.qrcode.service.FormTemplateService;
 import com.bookstore.qrcode.service.GradeTextbookCoverService;
 import com.bookstore.qrcode.service.SchoolSelectionService;
@@ -30,6 +31,7 @@ public class FormController {
     private final SchoolSelectionService schoolSelectionService;
     private final FormTemplateService formTemplateService;
     private final GradeTextbookCoverService gradeTextbookCoverService;
+    private final DocRoutingService docRoutingService;
 
     @GetMapping("/form/{qrCodeId}")
     public String fillForm(@PathVariable Long qrCodeId,
@@ -37,6 +39,14 @@ public class FormController {
                            Model model) {
         QrCode qr = qrCodeRepo.findById(qrCodeId).orElse(null);
         if (qr == null) return "form/success";
+
+        // 旧表单链接兜底：活码所在地区已启用文书时，跳转到带签名的文书页
+        if (c != null) {
+            Optional<DocRoutingService.DocCard> card = docRoutingService.findCard(qr, c);
+            if (card.isPresent()) {
+                return "redirect:" + card.get().url();
+            }
+        }
 
         // 表单模板：图片版模式全站覆盖，否则活码 → 分组 → 学校分类（独立继承）
         Long formTemplateId = formTemplateService.resolveTemplateId(qr);

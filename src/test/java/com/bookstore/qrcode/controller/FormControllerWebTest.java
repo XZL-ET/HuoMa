@@ -8,6 +8,7 @@ import com.bookstore.qrcode.repository.FormSubmissionRepository;
 import com.bookstore.qrcode.repository.FormTemplateRepository;
 import com.bookstore.qrcode.repository.QrCodeGroupRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.service.DocRoutingService;
 import com.bookstore.qrcode.service.FormTemplateService;
 import com.bookstore.qrcode.service.GradeTextbookCoverService;
 import com.bookstore.qrcode.service.SchoolSelectionService;
@@ -43,6 +44,7 @@ class FormControllerWebTest {
     @MockBean private SchoolSelectionService schoolSelectionService;
     @MockBean private FormTemplateService formTemplateService;
     @MockBean private GradeTextbookCoverService gradeTextbookCoverService;
+    @MockBean private DocRoutingService docRoutingService;
     @MockBean(name = "rateLimitRedisTemplate") private StringRedisTemplate rateLimitRedisTemplate;
     @MockBean private LoginSuccessHandler loginSuccessHandler;
     @MockBean private EmployeeRepository employeeRepo;

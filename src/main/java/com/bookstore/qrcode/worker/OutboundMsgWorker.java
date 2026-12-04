@@ -2,6 +2,7 @@ package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
 import com.bookstore.qrcode.service.AlertService;
+import com.bookstore.qrcode.service.DocRoutingService;
 import com.bookstore.qrcode.service.MessageGuardService;
 import com.bookstore.qrcode.service.MessageGuardService.ErrorAction;
 import com.bookstore.qrcode.service.RegionWelcomeConfigService;
@@ -76,6 +77,7 @@ public class OutboundMsgWorker {
     private final SchoolRepository schoolRepo;
     private final AlertService alertService;
     private final RegionWelcomeConfigService regionWelcomeService;
+    private final DocRoutingService docRoutingService;
 
     private volatile boolean running = true;
     @Value("${app.worker.outbound.threads:4}")
@@ -215,15 +217,19 @@ public class OutboundMsgWorker {
         String schoolName = "";
         String regionCity = null;
         String regionDistrict = null;
+        QrCode qr = null;
+        DocRoutingService.DocCard docCard = null;
 
         if (qrCodeId != null) {
-            QrCode qr = qrCodeRepo.findById(qrCodeId).orElse(null);
+            qr = qrCodeRepo.findById(qrCodeId).orElse(null);
             if (qr != null) {
                 welcomeText = qr.getWelcomeText();
                 formTemplateId = qr.getFormTemplateId();
                 schoolName = qr.getSchoolName();  // 复用此处查询，避免重复查库
                 regionCity = qr.getRegionCity();
                 regionDistrict = qr.getRegionDistrict();
+                // 地区文书：命中时后续卡片优先使用文书链接（不再依赖表单模板）
+                docCard = docRoutingService.findCard(qr, parseLongOrNull(customerId)).orElse(null);
 
                 // L2: 分组继承（isBlank 过滤空字符串，防止穿透到 API 导致 40063）
                 if (qr.getGroupId() != null) {
@@ -288,14 +294,19 @@ public class OutboundMsgWorker {
         String welcomeCode = event.has("welcome_code") && !event.get("welcome_code").isNull()
             ? event.get("welcome_code").asText() : null;
 
-        // Build form link attachment (common to both paths)
-        // Read card content from template, fall back to defaults
-        FormTemplate formTpl = null;
+        // Build card attachment (common to both paths)
+        // 文书卡优先：命中地区文书时不再解析/使用表单卡；否则回退现有表单模板卡
         String cardTitle = "📋 请填写孩子信息";
         String cardDesc = "为了更好地为您提供精准服务，请点击填写孩子信息";
         String cardPicUrl = null;
-        if (formTemplateId != null) {
-            formTpl = formTemplateRepo.findById(formTemplateId).orElse(null);
+        String cardUrl = null;
+        if (docCard != null) {
+            cardTitle = docCard.title();
+            cardDesc = docCard.desc();
+            cardPicUrl = docCard.picUrl();
+            cardUrl = docCard.url();
+        } else if (formTemplateId != null) {
+            FormTemplate formTpl = formTemplateRepo.findById(formTemplateId).orElse(null);
             if (formTpl != null) {
                 if (formTpl.getCardTitle() != null && !formTpl.getCardTitle().isBlank())
                     cardTitle = formTpl.getCardTitle();
@@ -304,18 +315,17 @@ public class OutboundMsgWorker {
                 if (formTpl.getCardPicUrl() != null && !formTpl.getCardPicUrl().isBlank())
                     cardPicUrl = formTpl.getCardPicUrl();
             }
+            cardUrl = baseUrl + "/form/" + qrCodeId + "?c=" + (customerId != null ? customerId : "");
         }
 
         Map<String, Object> formAttach = null;
-        if (formTemplateId != null) {
-            String formUrl = baseUrl + "/form/" + qrCodeId + "?c=" + (customerId != null ? customerId : "");
+        if (cardUrl != null) {
             Map<String, Object> linkMap = new java.util.LinkedHashMap<>();
             linkMap.put("title", cardTitle);
             linkMap.put("desc", cardDesc);
-            linkMap.put("url", formUrl);
+            linkMap.put("url", cardUrl);
             if (cardPicUrl != null) {
-                linkMap.put("picurl", cardPicUrl.startsWith("http")
-                    ? cardPicUrl : baseUrl + cardPicUrl);
+                linkMap.put("picurl", absoluteUrl(cardPicUrl));
             }
             formAttach = Map.of(
                 "msgtype", "link",
@@ -383,24 +393,23 @@ public class OutboundMsgWorker {
         if (formAttach != null && !sent) {
             try {
                 Thread.sleep(300);
-                String formUrl = baseUrl + "/form/" + qrCodeId + "?c=" + (customerId != null ? customerId : "");
-                log.info("发送表单卡片(sendTextCard): to={}, qrCodeId={}, formTemplateId={}, url={}",
-                    externalUserId, qrCodeId, formTemplateId, formUrl);
+                log.info("发送卡片(sendTextCard): to={}, qrCodeId={}, formTemplateId={}, isDocCard={}, url={}",
+                    externalUserId, qrCodeId, formTemplateId, docCard != null, cardUrl);
                 wecomApi.sendTextCard(userid, externalUserId,
                     cardTitle,
                     "<div class=\"normal\">" + cardDesc + "</div>",
-                    formUrl, "去填写");
-                log.info("表单卡片已发送(sendTextCard): to={}", externalUserId);
+                    cardUrl, "去填写");
+                log.info("卡片已发送(sendTextCard): to={}", externalUserId);
                 sent = true;
             } catch (Exception e) {
-                // 表单卡片失败不回滚欢迎语（欢迎语已发送，retry 会导致重复）
-                log.error("表单卡片发送失败（欢迎语已发送，不回滚）: to={}, qrCodeId={}",
+                // 卡片失败不回滚欢迎语（欢迎语已发送，retry 会导致重复）
+                log.error("卡片发送失败（欢迎语已发送，不回滚）: to={}, qrCodeId={}",
                     externalUserId, qrCodeId, e);
             }
         }
 
-        if (formTemplateId == null) {
-            log.info("未发送表单卡片: to={}, qrCodeId={}, 原因: formTemplateId=null (活码未绑定且分组未设置默认表单模板)",
+        if (formAttach == null) {
+            log.info("未发送卡片: to={}, qrCodeId={}, 原因: 无文书地区配置且 formTemplateId=null (活码未绑定且分组未设置默认表单模板)",
                 externalUserId, qrCodeId);
         }
     }
@@ -437,6 +446,27 @@ public class OutboundMsgWorker {
                 || errcode == WecomErrorCodes.DELETED_BY_USER
                 || errcode == WecomErrorCodes.NOT_EXTERNAL_CONTACT) {
             alertService.handleCustomerApiError(userid, externalUserid, errcode, wae.getErrmsg(), state);
+        }
+    }
+
+    /** 相对路径补全公网域名；末尾斜杠归一，避免 {@code //}。 */
+    private String absoluteUrl(String url) {
+        if (url.startsWith("http")) {
+            return url;
+        }
+        String base = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
+        return url.startsWith("/") ? base + url : base + "/" + url;
+    }
+
+    /** 解析事件里的 customer_id；缺失或非数字返回 null（视为无法生成签名文书链接）。 */
+    private static Long parseLongOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
