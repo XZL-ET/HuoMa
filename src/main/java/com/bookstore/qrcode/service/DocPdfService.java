@@ -430,9 +430,15 @@ public class DocPdfService {
         return notBlank(label) ? "<span class=\"label\">" + esc(label) + "：</span>" : "";
     }
 
-    /** 所有用户/模板文本统一 HTML 转义后再拼入 XHTML。 */
+    /**
+     * 所有用户/模板文本统一 HTML 转义后再拼入 XHTML。
+     *
+     * <p>必须用十进制数字实体（如 {@code &#8212;}）而非命名实体（如 {@code &mdash;}）：
+     * 送入 openhtmltopdf 的 XHTML 无 DOCTYPE，未声明的命名实体会导致解析失败，
+     * 而「—」等占位符在监督电话/目录链接缺失时必然出现。</p>
+     */
     private static String esc(String value) {
-        return value == null ? "" : HtmlUtils.htmlEscape(value);
+        return value == null ? "" : HtmlUtils.htmlEscapeDecimal(value);
     }
 
     private static boolean notBlank(String value) {
