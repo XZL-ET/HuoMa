@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(title='文书统计', content=~{::main})}">
+<main>
+<!-- ===== 筛选区 ===== -->
+<div class="card p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h5 class="mb-1">📊 文书统计</h5>
+            <div class="form-text mb-0">
+                按「市 + 区县 + 学校 + 年级 + 班级」汇总有效签署份数与去重家长数；作废记录不计入统计。
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary btn-sm" th:href="@{/admin/doc-stats}">
+                统计与明细
+            </a>
+            <a class="btn btn-outline-warning btn-sm" th:href="@{/admin/doc-stats(view='suspicious')}">
+                ⚠️ 疑似重复
+            </a>
+        </div>
+    </div>
+
+    <form method="get" th:action="@{/admin/doc-stats}" class="row g-2 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label small mb-1">市州</label>
+            <select name="city" id="statsCity" class="form-select form-select-sm">
+                <option value="">全部</option>
+                <option th:each="c : ${cities}" th:value="${c}" th:text="${c}"
+                        th:selected="${c == city}"></option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small mb-1">区县</label>
+            <select name="district" id="statsDistrict" class="form-select form-select-sm"
+                    th:attr="data-current=${district}">
+                <option value="">全部</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small mb-1">学校</label>
+            <input type="text" name="school" class="form-control form-control-sm"
+                   list="statsSchoolList" th:value="${school}" placeholder="全部">
+            <datalist id="statsSchoolList">
+                <option th:each="s : ${schoolOptions}" th:value="${s}"></option>
+            </datalist>
+        </div>
+        <div class="col-md-1">
+            <label class="form-label small mb-1">年级</label>
+            <input type="text" name="grade" class="form-control form-control-sm"
+                   list="statsGradeList" th:value="${grade}" placeholder="全部">
+            <datalist id="statsGradeList">
+                <option th:each="g : ${gradeOptions}" th:value="${g}"></option>
+            </datalist>
+        </div>
+        <div class="col-md-1">
+            <label class="form-label small mb-1">班级</label>
+            <input type="text" name="className" class="form-control form-control-sm"
+                   list="statsClassList" th:value="${className}" placeholder="全部">
+            <datalist id="statsClassList">
+                <option th:each="c : ${classOptions}" th:value="${c}"></option>
+            </datalist>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small mb-1">起始日期</label>
+            <input type="date" name="from" class="form-control form-control-sm" th:value="${from}">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small mb-1">结束日期</label>
+            <input type="date" name="to" class="form-control form-control-sm" th:value="${to}">
+        </div>
+        <div class="col-12 d-flex gap-2 pt-2">
+            <button type="submit" class="btn btn-primary btn-sm">查询</button>
+            <a class="btn btn-outline-info btn-sm" th:href="@{/admin/doc-stats(preset='semester')}">
+                本学期
+            </a>
+            <a class="btn btn-outline-secondary btn-sm" th:href="@{/admin/doc-stats}">重置</a>
+            <span class="ms-auto d-flex gap-2">
+                <a class="btn btn-outline-success btn-sm"
+                   th:href="@{/admin/doc-stats/export/excel} + ${exportQuery}">⬇️ 导出 Excel</a>
+                <a class="btn btn-outline-success btn-sm"
+                   th:href="@{/admin/doc-stats/export/zip} + ${exportQuery}">⬇️ 导出 PDF 压缩包</a>
+            </span>
+        </div>
+    </form>
+</div>
+
+<!-- ===== 疑似重复视图 ===== -->
+<div th:if="${isSuspicious}" class="card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h5 class="mb-1">⚠️ 疑似重复提交</h5>
+            <div class="form-text mb-0">
+                规则一：同校、同年级、同班、同姓名有多份有效提交；
+                规则二：同一客户在同一活码下有多份有效提交。
+            </div>
+        </div>
+        <form method="get" th:action="@{/admin/doc-stats}" class="d-flex align-items-center gap-2">
+            <input type="hidden" name="view" value="suspicious">
+            <label class="form-label small mb-0">最近</label>
+            <input type="number" name="days" min="1" class="form-control form-control-sm"
+                   style="width:90px" th:value="${days}" th:disabled="${all}">
+            <span class="small text-muted">天</span>
+            <div class="form-check mb-0 ms-2">
+                <input class="form-check-input" type="checkbox" name="all" value="true"
+                       id="allTime" th:checked="${all}">
+                <label class="form-check-label small" for="allTime">不限时间</label>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm">刷新</button>
+        </form>
+    </div>
+
+    <div th:if="${suspicious.isEmpty()}" class="text-muted text-center py-4">
+        未发现疑似重复提交
+    </div>
+
+    <div th:each="group, gi : ${suspicious}" class="mb-4">
+        <div class="mb-2">
+            <span class="badge bg-warning text-dark">第 <span th:text="${gi + 1}">1</span> 组</span>
+            <span class="ms-2 text-muted small"
+                  th:text="${#lists.size(group) + ' 份提交'}"></span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle mb-0">
+                <thead class="table-light">
+                <tr>
+                    <th>学生</th>
+                    <th>家长</th>
+                    <th>电话</th>
+                    <th>学校</th>
+                    <th>年级 / 班级</th>
+                    <th>客户 / 活码</th>
+                    <th>提交时间</th>
+                    <th>成稿</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${group}">
+                    <td th:text="${row.studentName != null ? row.studentName : row.submission.studentNameNorm}"></td>
+                    <td th:text="${row.parentName != null ? row.parentName : '—'}"></td>
+                    <td th:text="${row.phone != null ? row.phone : '—'}"></td>
+                    <td th:text="${row.submission.schoolName != null ? row.submission.schoolName : '（未填）'}"></td>
+                    <td>
+                        <span th:text="${row.submission.grade != null ? row.submission.grade : '（未填）'}"></span>
+                        <span class="text-muted">/</span>
+                        <span th:text="${row.submission.className != null ? row.submission.className : '（未填）'}"></span>
+                    </td>
+                    <td class="small text-muted">
+                        <span th:text="'#' + ${row.submission.customerId}"></span>
+                        <span class="text-muted">/</span>
+                        <span th:text="${row.submission.qrCodeId != null ? '#' + row.submission.qrCodeId : '—'}"></span>
+                    </td>
+                    <td class="text-nowrap small"
+                        th:text="${row.submission.submittedAt != null ? #temporals.format(row.submission.submittedAt, 'yyyy-MM-dd HH:mm') : '—'}"></td>
+                    <td>
+                        <a th:if="${row.submission.pdfUrl != null}" th:href="${row.submission.pdfUrl}"
+                           target="_blank" class="btn btn-sm btn-outline-primary">查看</a>
+                        <span th:if="${row.submission.pdfUrl == null}" class="text-muted">—</span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 统计与明细视图 ===== -->
+<div th:unless="${isSuspicious}">
+    <!-- 汇总表 -->
+    <div class="card p-4 mb-4">
+        <h6 class="mb-3">📈 分组汇总</h6>
+        <div th:if="${summaries.isEmpty()}" class="text-muted text-center py-3">
+            当前筛选条件下暂无有效签署记录
+        </div>
+        <div class="table-responsive" th:if="${!summaries.isEmpty()}">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                <tr>
+                    <th>市州</th>
+                    <th>区县</th>
+                    <th>学校</th>
+                    <th>年级</th>
+                    <th>班级</th>
+                    <th class="text-end">有效份数</th>
+                    <th class="text-end">去重家长数</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${summaries}">
+                    <td th:text="${#strings.isEmpty(row.city) ? '（未填）' : row.city}"></td>
+                    <td th:text="${#strings.isEmpty(row.district) ? '（未填）' : row.district}"></td>
+                    <td th:text="${#strings.isEmpty(row.school) ? '（未填）' : row.school}"></td>
+                    <td th:text="${#strings.isEmpty(row.grade) ? '（未填）' : row.grade}"></td>
+                    <td th:text="${#strings.isEmpty(row.className) ? '（未填）' : row.className}"></td>
+                    <td class="text-end fw-semibold" th:text="${row.count}"></td>
+                    <td class="text-end" th:text="${row.distinctCustomers}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 明细表 -->
+    <div class="card p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h6 class="mb-0">📄 明细</h6>
+            <small class="text-muted"
+                   th:text="'共 ' + ${detailsPage.totalElements} + ' 份有效提交'"></small>
+        </div>
+        <div th:if="${detailsPage.empty}" class="text-muted text-center py-3">
+            暂无有效提交明细
+        </div>
+        <div class="table-responsive" th:if="${!detailsPage.empty}">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                <tr>
+                    <th>学生</th>
+                    <th>家长</th>
+                    <th>电话</th>
+                    <th>市州 / 区县</th>
+                    <th>学校</th>
+                    <th>年级 / 班级</th>
+                    <th>提交时间</th>
+                    <th>成稿</th>
+                    <th>操作</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${detailsPage.content}">
+                    <td th:text="${row.studentName != null ? row.studentName : row.submission.studentNameNorm}"></td>
+                    <td th:text="${row.parentName != null ? row.parentName : '—'}"></td>
+                    <td th:text="${row.phone != null ? row.phone : '—'}"></td>
+                    <td class="small">
+                        <span th:text="${row.submission.regionCity != null ? row.submission.regionCity : '（未填）'}"></span>
+                        <span class="text-muted">/</span>
+                        <span th:text="${row.submission.regionDistrict != null ? row.submission.regionDistrict : '（未填）'}"></span>
+                    </td>
+                    <td th:text="${row.submission.schoolName != null ? row.submission.schoolName : '（未填）'}"></td>
+                    <td>
+                        <span th:text="${row.submission.grade != null ? row.submission.grade : '（未填）'}"></span>
+                        <span class="text-muted">/</span>
+                        <span th:text="${row.submission.className != null ? row.submission.className : '（未填）'}"></span>
+                    </td>
+                    <td class="text-nowrap small"
+                        th:text="${row.submission.submittedAt != null ? #temporals.format(row.submission.submittedAt, 'yyyy-MM-dd HH:mm') : '—'}"></td>
+                    <td>
+                        <a th:if="${row.submission.pdfUrl != null}" th:href="${row.submission.pdfUrl}"
+                           target="_blank" class="btn btn-sm btn-outline-primary">PDF</a>
+                        <span th:if="${row.submission.pdfUrl == null}" class="text-muted">—</span>
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                data-bs-toggle="modal" data-bs-target="#voidModal"
+                                th:attr="data-id=${row.submission.id},
+                                         data-name=${row.studentName != null ? row.studentName : row.submission.studentNameNorm}">
+                            作废
+                        </button>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 分页 -->
+        <div class="d-flex justify-content-between align-items-center mt-3"
+             th:if="${detailsPage.totalPages > 1}">
+            <small class="text-muted">
+                共 <strong th:text="${detailsPage.totalElements}">0</strong> 条，
+                第 <span th:text="${detailsPage.number + 1}">1</span>/<span
+                    th:text="${detailsPage.totalPages}">1</span> 页
+            </small>
+            <nav>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item" th:classappend="${detailsPage.first} ? 'disabled'">
+                        <a class="page-link" th:if="${!detailsPage.first}"
+                           th:href="${pageBase + 'page=' + (detailsPage.number - 1)}">上一页</a>
+                        <span class="page-link" th:if="${detailsPage.first}">上一页</span>
+                    </li>
+                    <li class="page-item" th:classappend="${detailsPage.last} ? 'disabled'">
+                        <a class="page-link" th:if="${!detailsPage.last}"
+                           th:href="${pageBase + 'page=' + (detailsPage.number + 1)}">下一页</a>
+                        <span class="page-link" th:if="${detailsPage.last}">下一页</span>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 作废原因模态框 ===== -->
+<div class="modal fade" id="voidModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form th:action="@{/admin/doc-stats}" method="post" class="modal-content" id="voidForm">
+            <div class="modal-header">
+                <h5 class="modal-title">作废提交</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">
+                    确认作废学生「<strong class="void-target" th:text="'—'"></strong>」的提交？
+                    作废后将从统计中剔除，家长可重新签署。
+                </p>
+                <label class="form-label">作废原因 <span class="text-danger">*</span></label>
+                <textarea name="reason" class="form-control" rows="3" maxlength="200"
+                          required placeholder="请填写作废原因（必填）"></textarea>
+                <!-- 作废后回到当前筛选视图 -->
+                <input type="hidden" name="city" th:value="${city}">
+                <input type="hidden" name="district" th:value="${district}">
+                <input type="hidden" name="school" th:value="${school}">
+                <input type="hidden" name="grade" th:value="${grade}">
+                <input type="hidden" name="className" th:value="${className}">
+                <input type="hidden" name="from" th:value="${from}">
+                <input type="hidden" name="to" th:value="${to}">
+                <input type="hidden" name="view" th:value="${view}">
+                <input type="hidden" name="page" th:value="${page}">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-danger">确认作废</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script th:inline="javascript">
+    window.DOC_STATS_CITY_DISTRICTS = /*[[${cityDistricts}]]*/ {};
+</script>
+<script>
+(function () {
+    // 城市 → 区县联动
+    var MAP = window.DOC_STATS_CITY_DISTRICTS || {};
+    var citySel = document.getElementById('statsCity');
+    var distSel = document.getElementById('statsDistrict');
+    if (citySel && distSel) {
+        function fillDistricts(current) {
+            var list = (MAP[citySel.value] || []).slice();
+            if (current && list.indexOf(current) < 0) list.unshift(current);
+            distSel.innerHTML = '';
+            var placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = '全部';
+            distSel.appendChild(placeholder);
+            list.forEach(function (d) {
+                var o = document.createElement('option');
+                o.value = d;
+                o.textContent = d;
+                if (d === current) o.selected = true;
+                distSel.appendChild(o);
+            });
+        }
+        fillDistricts(distSel.getAttribute('data-current') || '');
+        citySel.addEventListener('change', function () {
+            fillDistricts('');
+        });
+    }
+
+    // 作废模态框：按行按钮回填提交 ID 与学生姓名
+    var voidModal = document.getElementById('voidModal');
+    if (voidModal) {
+        voidModal.addEventListener('show.bs.modal', function (event) {
+            var btn = event.relatedTarget;
+            if (!btn) return;
+            var id = btn.getAttribute('data-id');
+            var name = btn.getAttribute('data-name') || '';
+            var form = document.getElementById('voidForm');
+            form.action = '/admin/doc-stats/' + id + '/void';
+            var target = voidModal.querySelector('.void-target');
+            if (target) target.textContent = name;
+            var reason = voidModal.querySelector('textarea[name=reason]');
+            if (reason) reason.value = '';
+        });
+    }
+})();
+</script>
+</main>
+</html>
