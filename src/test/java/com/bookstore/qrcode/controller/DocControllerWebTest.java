@@ -185,6 +185,21 @@ class DocControllerWebTest {
     }
 
     @Test
+    @DisplayName("学校信息接口未解析到学校时不回显请求学校名")
+    void 学校信息接口未解析到学校时不回显学校名() throws Exception {
+        when(qrCodeRepo.findById(1L)).thenReturn(Optional.of(qr()));
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName("兰州市", "城关区"))
+            .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/doc/school-info")
+                .param("qrCodeId", "1").param("schoolName", "伪造学校名"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.schoolId").value(""))
+            .andExpect(jsonPath("$.schoolName").value(""))
+            .andExpect(jsonPath("$.supervisionPhone").value(""));
+    }
+
+    @Test
     @DisplayName("成稿页渲染标题与学生信息")
     void 成稿页渲染() throws Exception {
         when(submissionRepo.findByViewToken("tok"))

@@ -196,8 +196,8 @@ public class DocController {
     // ==================== 学校信息 ====================
 
     /**
-     * 学校监督电话与年级选项（匿名）。学校必须落在活码所在市/区县内；解析不到时返回空电话
-     * 与 12 年级全集，学校名/ID 不回声未经验证的 {@code schoolId}。
+     * 学校监督电话与年级选项（匿名）。学校必须落在活码所在市/区县内；解析不到时返回空电话/空学校名/空 ID
+     * 与 12 年级全集，不回显未经验证的 {@code schoolId} 或 {@code schoolName}。
      */
     @GetMapping("/api/doc/school-info")
     @ResponseBody
@@ -221,9 +221,8 @@ public class DocController {
         }
 
         String resolvedId = resolved == null ? "" : resolved.getSchoolId();
-        String resolvedName = resolved == null
-            ? (schoolName == null ? "" : schoolName.trim())
-            : resolved.getSchoolName();
+        // 解析不到学校时不回显请求里未经校验的学校名，避免把伪造输入原样返回
+        String resolvedName = resolved == null ? "" : resolved.getSchoolName();
         String phone = resolvedId.isEmpty() ? "" : phoneService.findPhone(resolvedId).orElse("");
         List<String> grades = resolvedId.isEmpty()
             ? SchoolSelectionService.ALL_GRADES

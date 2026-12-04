@@ -39,7 +39,7 @@
             <div id="docData" hidden
                  th:attr="data-schema=${schemaJson},data-region-vars=${regionVarsJson},data-locked-info=${lockedSchoolInfoJson},data-school-mode=${schoolMode}"></div>
 
-            <form id="docForm" novalidate="false">
+            <form id="docForm">
                 <input type="hidden" id="qrCodeId" th:value="${qrCodeId}">
                 <input type="hidden" id="customerId" th:value="${customerId}">
                 <input type="hidden" id="sig" th:value="${sig}">
@@ -185,12 +185,18 @@
         parent.appendChild(line);
     }
 
+    // 只允许 http/https 链接进入 href，杜绝 javascript: 等危险协议（管理员可配 URL 的公开页）
+    function isHttpUrl(url) {
+        var s = String(url == null ? '' : url).trim().toLowerCase();
+        return s.indexOf('http://') === 0 || s.indexOf('https://') === 0;
+    }
+
     function renderLink(parent, block) {
         var vars = regionVars[block.key];
         var url = vars && typeof vars === 'object' ? vars.url : (typeof vars === 'string' ? vars : '');
-        if (!url) return;
+        if (!isHttpUrl(url)) return;
         var link = el('a', 'btn btn-sm btn-outline-primary mb-2');
-        link.href = url;
+        link.href = String(url).trim();
         link.target = '_blank';
         link.rel = 'noopener';
         link.textContent = block.label || '查看文件';

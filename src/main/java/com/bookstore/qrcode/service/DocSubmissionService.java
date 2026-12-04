@@ -244,7 +244,12 @@ public class DocSubmissionService {
         try {
             placeholder = submissionRepo.saveAndFlush(placeholder);
         } catch (DataIntegrityViolationException e) {
-            return fail(ERROR_ALREADY_SIGNED);
+            // 只有撞到去重唯一键才算「已签署」；字段超长等其它约束冲突属存档失败，需可重试并告警
+            if (isDedupConflict(e)) {
+                return fail(ERROR_ALREADY_SIGNED);
+            }
+            log.warn("文书占位行写入失败（非去重冲突）: qr={}", qr.getId(), e);
+            return fail(ERROR_ARCHIVE);
         } catch (RuntimeException e) {
             log.error("文书占位行写入失败: qr={}", qr.getId(), e);
             return fail(ERROR_ARCHIVE);
@@ -722,6 +727,28 @@ public class DocSubmissionService {
 
     private static String nonBlank(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /**
+     * 判断数据完整性异常是否由去重唯一键 {@code uk_doc_dedup} 冲突引起。
+     *
+     * <p>H2 与 MySQL 的报错信息都会带上约束名，沿 cause 链找到最具体的根因后匹配约束名即可；
+     * 匹配不到（如字段超长、非空约束）一律视为普通存档失败，避免误报「已签署」。</p>
+     */
+    private static boolean isDedupConflict(DataIntegrityViolationException e) {
+        Throwable current = e;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && message.contains("uk_doc_dedup")) {
+                return true;
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return false;
     }
 
     private static DocSubmitResult fail(String error) {

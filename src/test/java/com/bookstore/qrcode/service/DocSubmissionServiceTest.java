@@ -225,6 +225,29 @@ class DocSubmissionServiceTest {
     }
 
     @Test
+    void 去重唯一键冲突才提示已签署() {
+        doThrow(new DataIntegrityViolationException(
+            "could not execute statement; constraint uk_doc_dedup"))
+            .when(repo).saveAndFlush(any());
+
+        assertThat(service.submit(baseRequest("张三")).error()).isEqualTo("该学生已签署");
+    }
+
+    @Test
+    void 非去重的数据完整性冲突按存档失败处理() {
+        doThrow(new DataIntegrityViolationException(
+            "Data truncation: Data too long for column 'school_name'"))
+            .when(repo).saveAndFlush(any());
+
+        DocSubmissionService.DocSubmitResult result = service.submit(baseRequest("张三"));
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.error()).isEqualTo("文书存档失败，请重试");
+        // 非去重冲突不应误删占位行（占位尚未成功写入）
+        verify(repo, never()).delete(any());
+    }
+
+    @Test
     void PDF生成失败删除占位行与已存签字并返回可重试() {
         when(pdf.render(any())).thenThrow(new RuntimeException("boom"));
 

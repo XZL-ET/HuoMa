@@ -81,6 +81,18 @@ public class SchoolSelectionService {
             schools = schoolRepo
                 .findByRegionDistrictAndCategoryIdInAndDeletedFalseOrderBySchoolName(district, categoryIds);
         }
+        // 按区县查询会跨市混入同名区县的学校（如多个「城关区」）；提交校验要求市州+区县都匹配，
+        // 这里先按活码市州收敛，避免选出提交必被拒的死路。同市过滤后为空（历史数据市州为空/异常）
+        // 时回退到原区县列表，保持旧收集表单在无同市数据时的原有行为。
+        String city = qr.getRegionCity() == null ? null : qr.getRegionCity().trim();
+        if (city != null && !city.isEmpty()) {
+            List<School> sameCity = schools.stream()
+                .filter(s -> city.equals(s.getRegionCity() == null ? null : s.getRegionCity().trim()))
+                .toList();
+            if (!sameCity.isEmpty()) {
+                schools = sameCity;
+            }
+        }
         return schools.stream()
             .map(s -> new SchoolOption(s.getSchoolId(), s.getSchoolName()))
             .toList();

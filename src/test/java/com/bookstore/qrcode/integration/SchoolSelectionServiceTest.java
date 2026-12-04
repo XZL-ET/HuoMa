@@ -109,6 +109,32 @@ class SchoolSelectionServiceTest extends BaseIntegrationTest {
     }
 
     @Test
+    void 同名区县跨市时只列出同市学校() {
+        // 白银区在多个市都存在同名区县：提交校验要求市+区县都匹配，列表应只留下活码所在市的学校
+        schoolRepo.save(School.builder().schoolId("by1").schoolName("白银一小")
+            .regionCity("白银市").regionDistrict("白银区").deleted(false).build());
+        schoolRepo.save(School.builder().schoolId("lz1").schoolName("兰州同名区学校")
+            .regionCity("兰州市").regionDistrict("白银区").deleted(false).build());
+
+        assertThat(service.listSchools(countyQr.getId(), "全部"))
+            .extracting(SchoolSelectionService.SchoolOption::schoolName)
+            .containsExactly("白银一小");
+    }
+
+    @Test
+    void 无同市学校时回退到区县全量() {
+        // 历史数据市州缺失或异常、区县下无同市学校时，回退到原区县列表，不把列表清空
+        schoolRepo.save(School.builder().schoolId("lz1").schoolName("兰州甲校")
+            .regionCity("兰州市").regionDistrict("白银区").deleted(false).build());
+        schoolRepo.save(School.builder().schoolId("lz2").schoolName("兰州乙校")
+            .regionCity("兰州市").regionDistrict("白银区").deleted(false).build());
+
+        assertThat(service.listSchools(countyQr.getId(), "全部"))
+            .extracting(SchoolSelectionService.SchoolOption::schoolName)
+            .containsExactlyInAnyOrder("兰州甲校", "兰州乙校");
+    }
+
+    @Test
     void 按学段返回年级枚举() {
         assertThat(service.listGrades("小学"))
             .containsExactly("一年级", "二年级", "三年级", "四年级", "五年级", "六年级");
