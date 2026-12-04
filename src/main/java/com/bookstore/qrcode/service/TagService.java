@@ -1124,8 +1124,11 @@ public class TagService {
      * 多选逐个取值，空值与超长值跳过。所有本地关联逐项写入，企微同步汇总后一次性批量提交，
      * 避免并发 45035 冲突。</p>
      *
-     * <p>与 {@link #applyFormTags} 不同，本方法不更新提交记录（表中无打标结果字段），
-     * 且异常仅记录日志、不向调用方抛出，打标失败不影响文书提交主链路。</p>
+     * <p>与 {@link #applyFormTags} 一样，本方法不更新提交记录（表中无打标结果字段），
+     * 且吞掉异常会让 TagWorker 无法按瞬态/永久分类重试，因此异常契约与 applyFormTags 对齐：
+     * 瞬时错误（含 {@link WecomApiException}）向上抛出触发重试与永久失败统计，
+     * 仅客户关系失效（25002/84073/84061）时正常返回。唯一调用方是异步的 TagWorker，
+     * 上抛不影响文书提交主链路。</p>
      *
      * @param externalUserId 企微客户外部用户ID
      * @param userId         当前接待员工的企微用户ID（企微打标 API 鉴权用）
@@ -1187,6 +1190,14 @@ public class TagService {
         } catch (Exception e) {
             log.error("文书打标异常: external={}, submissionId={}",
                 externalUserId, submissionId, e);
+            // 与 applyFormTags 保持一致：TagWorker → MessageGuardService.classifyWecomError
+            // 只看顶层类型，吞掉异常会让瞬态失败不重试、永久失败不进 DLQ 也不计数。
+            if (e instanceof WecomApiException wae) {
+                // 客户关系已失效（25002/84073/84061）重试永远不会成功，正常返回
+                rethrowUnlessCustomerRelationGone(wae);
+                return;
+            }
+            throw (e instanceof RuntimeException re) ? re : new RuntimeException(e);
         }
     }
 }

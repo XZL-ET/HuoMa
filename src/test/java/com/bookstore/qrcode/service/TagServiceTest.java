@@ -8,7 +8,9 @@ import com.bookstore.qrcode.entity.QrCode;
 import com.bookstore.qrcode.entity.Tag;
 import com.bookstore.qrcode.repository.*;
 import com.bookstore.qrcode.wecom.WecomApiClient;
+import com.bookstore.qrcode.wecom.WecomApiException;
 import com.bookstore.qrcode.wecom.WecomPermanentException;
+import com.bookstore.qrcode.wecom.WecomTransientException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -300,6 +303,59 @@ class TagServiceTest {
         verify(customerTagInsertService).insert(1L, 13L, "form");
         verify(customerTagInsertService).insert(1L, 14L, "form");
         verify(customerTagInsertService).insert(1L, 15L, "form");
+    }
+
+    @Test
+    @DisplayName("applyDocTags — 瞬态企微错误向上抛以触发重试")
+    void applyDocTags_瞬态企微错误向上抛() throws Exception {
+        stubDocTagHappyPath();
+        doThrow(new WecomTransientException(-1, "system busy", ""))
+            .when(wecomApi).markTag(anyString(), anyString(), anyList());
+
+        assertThatThrownBy(() -> tagService.applyDocTags("wmXXX", "user1", 10L, "兰州一中"))
+            .isInstanceOf(WecomApiException.class)
+            .isInstanceOf(WecomTransientException.class);
+    }
+
+    @Test
+    @DisplayName("applyDocTags — 客户关系失效不抛异常")
+    void applyDocTags_客户关系失效不抛() throws Exception {
+        stubDocTagHappyPath();
+        doThrow(new WecomApiException(25002, "customer rejected", ""))
+            .when(wecomApi).markTag(anyString(), anyString(), anyList());
+
+        assertThatCode(() -> tagService.applyDocTags("wmXXX", "user1", 10L, "兰州一中"))
+            .doesNotThrowAnyException();
+    }
+
+    /** 让 applyDocTags 走到 markTag 调用点：客户/提交/快照齐全，5 个标签本地已绑定企微 ID。 */
+    private void stubDocTagHappyPath() throws Exception {
+        DocSchema schema = docSchema();
+        String snapshotJson = DocPdfService.snapshotJson("确认书", null, null, schema);
+        String fieldDataJson = "{\"grade\":\"七年级\",\"class\":\"2班\",\"parentName\":\"李四\","
+            + "\"relation\":[\"父亲\",\"母亲\"]}";
+
+        when(customerRepo.findByExternalUserid("wmXXX"))
+            .thenReturn(Optional.of(Customer.builder()
+                .id(1L).externalUserid("wmXXX").status(Customer.CustomerStatus.active).build()));
+        when(docSubmissionRepo.findById(10L)).thenReturn(Optional.of(DocSubmission.builder()
+            .id(10L).regionCity("兰州市").schoolName("兰州一中")
+            .fieldData(fieldDataJson).templateSnapshot(snapshotJson).build()));
+        when(objectMapper.readValue(eq(fieldDataJson), any(TypeReference.class)))
+            .thenAnswer(inv -> REAL_MAPPER.readValue((String) inv.getArgument(0),
+                new TypeReference<Map<String, Object>>() { }));
+        when(wecomApi.getCorpTagList()).thenReturn(REAL_MAPPER.readTree(CORP_TAG_LIST_DOC));
+
+        when(tagRepo.findFirstByNameAndGroupKeyword("兰州一中", "学校-兰州市"))
+            .thenReturn(Optional.of(wecomBoundTag(11L, "兰州一中", "学校-兰州市", "t_school")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("七年级", "年级"))
+            .thenReturn(Optional.of(wecomBoundTag(12L, "七年级", "年级", "t_grade")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("2班", "班级"))
+            .thenReturn(Optional.of(wecomBoundTag(13L, "2班", "班级", "t_class")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("父亲", "关系"))
+            .thenReturn(Optional.of(wecomBoundTag(14L, "父亲", "关系", "t_father")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("母亲", "关系"))
+            .thenReturn(Optional.of(wecomBoundTag(15L, "母亲", "关系", "t_mother")));
     }
 
     private static DocSchema docSchema() {
