@@ -1,12 +1,15 @@
 package com.bookstore.qrcode.service;
 
+import com.bookstore.qrcode.dto.DocSchema;
 import com.bookstore.qrcode.entity.Customer;
+import com.bookstore.qrcode.entity.DocSubmission;
 import com.bookstore.qrcode.entity.FormTemplate;
 import com.bookstore.qrcode.entity.QrCode;
 import com.bookstore.qrcode.entity.Tag;
 import com.bookstore.qrcode.repository.*;
 import com.bookstore.qrcode.wecom.WecomApiClient;
 import com.bookstore.qrcode.wecom.WecomPermanentException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +42,16 @@ class TagServiceTest {
         """;
 
     /** 生产事故现场：区名与市名同名（张掖市/张掖市），且"县区|张掖市"的本地 ID 已过期。 */
+    /** 文书打标用例：学校/年级/班级/关系四组标签。 */
+    private static final String CORP_TAG_LIST_DOC = """
+        {"tag_group":[
+          {"group_id":"g_school","group_name":"学校-兰州市","tag":[{"id":"t_school","name":"兰州一中"}]},
+          {"group_id":"g_grade","group_name":"年级","tag":[{"id":"t_grade","name":"七年级"}]},
+          {"group_id":"g_class","group_name":"班级","tag":[{"id":"t_class","name":"2班"}]},
+          {"group_id":"g_rel","group_name":"关系","tag":[{"id":"t_father","name":"父亲"},{"id":"t_mother","name":"母亲"}]}
+        ]}
+        """;
+
     private static final String CORP_TAG_LIST_ZHANGYE = """
         {"tag_group":[
           {"group_id":"g_city","group_name":"市州","tag":[{"id":"t_city","name":"张掖市"}]},
@@ -53,6 +68,7 @@ class TagServiceTest {
     @Mock private QrCodeRepository qrCodeRepo;
     @Mock private FormTemplateRepository formTemplateRepo;
     @Mock private FormSubmissionRepository formSubmissionRepo;
+    @Mock private DocSubmissionRepository docSubmissionRepo;
     @Mock private WecomApiClient wecomApi;
     @Mock private ObjectMapper objectMapper;
     @Mock private AlertService alertService;
@@ -228,6 +244,79 @@ class TagServiceTest {
         tagService.applyFormTags("wmXXX", "user1", 1L, 10L, "{}", "测试学校");
 
         verify(tagRepo, never()).findFirstByNameAndGroupKeyword(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("applyDocTags — 客户已删除时跳过打标")
+    void applyDocTags_客户删除时跳过() {
+        when(customerRepo.findByExternalUserid("wmXXX"))
+            .thenReturn(Optional.of(Customer.builder()
+                .externalUserid("wmXXX").status(Customer.CustomerStatus.deleted).build()));
+
+        tagService.applyDocTags("wmXXX", "user1", 10L, "兰州一中");
+
+        verifyNoInteractions(docSubmissionRepo);
+        verify(tagRepo, never()).findFirstByNameAndGroupKeyword(anyString(), anyString());
+        verify(wecomApi, never()).markTag(anyString(), anyString(), anyList());
+    }
+
+    @Test
+    @DisplayName("applyDocTags — 按快照逐项打标并一次批量提交")
+    void applyDocTags_按快照逐项打标并一次批量提交() throws Exception {
+        DocSchema schema = docSchema();
+        String snapshotJson = DocPdfService.snapshotJson("确认书", null, null, schema);
+        String fieldDataJson = "{\"grade\":\"七年级\",\"class\":\"2班\",\"parentName\":\"李四\","
+            + "\"relation\":[\"父亲\",\"母亲\"]}";
+
+        when(customerRepo.findByExternalUserid("wmXXX"))
+            .thenReturn(Optional.of(Customer.builder()
+                .id(1L).externalUserid("wmXXX").status(Customer.CustomerStatus.active).build()));
+        when(docSubmissionRepo.findById(10L)).thenReturn(Optional.of(DocSubmission.builder()
+            .id(10L).regionCity("兰州市").schoolName("兰州一中")
+            .fieldData(fieldDataJson).templateSnapshot(snapshotJson).build()));
+        when(objectMapper.readValue(eq(fieldDataJson), any(TypeReference.class)))
+            .thenAnswer(inv -> REAL_MAPPER.readValue((String) inv.getArgument(0),
+                new TypeReference<Map<String, Object>>() { }));
+        when(wecomApi.getCorpTagList()).thenReturn(REAL_MAPPER.readTree(CORP_TAG_LIST_DOC));
+
+        when(tagRepo.findFirstByNameAndGroupKeyword("兰州一中", "学校-兰州市"))
+            .thenReturn(Optional.of(wecomBoundTag(11L, "兰州一中", "学校-兰州市", "t_school")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("七年级", "年级"))
+            .thenReturn(Optional.of(wecomBoundTag(12L, "七年级", "年级", "t_grade")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("2班", "班级"))
+            .thenReturn(Optional.of(wecomBoundTag(13L, "2班", "班级", "t_class")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("父亲", "关系"))
+            .thenReturn(Optional.of(wecomBoundTag(14L, "父亲", "关系", "t_father")));
+        when(tagRepo.findFirstByNameAndGroupKeyword("母亲", "关系"))
+            .thenReturn(Optional.of(wecomBoundTag(15L, "母亲", "关系", "t_mother")));
+
+        tagService.applyDocTags("wmXXX", "user1", 10L, "兰州一中");
+
+        verify(wecomApi, times(1)).markTag(eq("wmXXX"), eq("user1"),
+            argThat(ids -> ids.size() == 5 && ids.containsAll(
+                List.of("t_school", "t_grade", "t_class", "t_father", "t_mother"))));
+        verify(customerTagInsertService).insert(1L, 11L, "form");
+        verify(customerTagInsertService).insert(1L, 12L, "form");
+        verify(customerTagInsertService).insert(1L, 13L, "form");
+        verify(customerTagInsertService).insert(1L, 14L, "form");
+        verify(customerTagInsertService).insert(1L, 15L, "form");
+    }
+
+    private static DocSchema docSchema() {
+        return new DocSchema(List.of(
+            new DocSchema.Section("基本信息", List.of(
+                docField("grade", "年级", "standard", null),
+                docField("class", "班级", "standard", null),
+                docField("parentName", "家长姓名", "text", null),
+                docField("relation", "与学生关系", "multiselect", new DocSchema.TagRule(true, "关系"))
+            ))
+        ));
+    }
+
+    private static DocSchema.Block docField(String name, String label, String input,
+                                            DocSchema.TagRule tag) {
+        return new DocSchema.Block("field", name, label, input, false, null,
+            null, null, tag, null, null, null, null);
     }
 
     /**

@@ -315,6 +315,22 @@ public class TagWorker {
                     formTemplateId, submissionId, fieldData, schoolName);
                 return;
             }
+            if ("doc_submit".equals(type)) {
+                String externalUserId = getField(event, "external_userid");
+                String userId = getField(event, "userid");
+                Long submissionId = (event.has("doc_submission_id") && !event.get("doc_submission_id").isNull())
+                    ? Long.valueOf(event.get("doc_submission_id").asText()) : null;
+                // doc_template_id 仅保留在事件中便于排查，不参与打标
+                String schoolName = getField(event, "school_name");
+
+                if (externalUserId == null || userId == null || submissionId == null) {
+                    log.warn("doc_submit 事件缺少关键字段: external={}, userid={}, submissionId={}",
+                        externalUserId, userId, submissionId);
+                    return;
+                }
+                tagService.applyDocTags(externalUserId, userId, submissionId, schoolName);
+                return;
+            }
         }
 
         // 注意：Jackson NullNode.asText() 返回字符串 "null"，必须用 isNull() 判断

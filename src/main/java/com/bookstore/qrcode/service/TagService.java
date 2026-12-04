@@ -1,5 +1,6 @@
 package com.bookstore.qrcode.service;
 
+import com.bookstore.qrcode.dto.DocSchema;
 import com.bookstore.qrcode.entity.*;
 import com.bookstore.qrcode.repository.*;
 import com.bookstore.qrcode.wecom.WecomApiClient;
@@ -8,6 +9,7 @@ import com.bookstore.qrcode.wecom.WecomErrorCodes;
 import com.bookstore.qrcode.wecom.WecomRateLimitException;
 import com.bookstore.qrcode.wecom.WecomTokenExpiredException;
 import com.bookstore.qrcode.wecom.WecomTransientException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -48,10 +50,14 @@ public class TagService {
     private final QrCodeRepository qrCodeRepo;
     private final FormTemplateRepository formTemplateRepo;
     private final FormSubmissionRepository formSubmissionRepo;
+    private final DocSubmissionRepository docSubmissionRepo;
     private final WecomApiClient wecomApi;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     private final AlertService alertService;
     private final LeakMetrics leakMetrics;
+
+    /** 文书标签规划器（无状态，直接复用）。 */
+    private final DocTagPlanner docTagPlanner = new DocTagPlanner();
 
     /**
      * 缓存的企微标签组 ID（按 group_name 索引）。
@@ -1107,6 +1113,80 @@ public class TagService {
                 return;
             }
             throw (e instanceof RuntimeException re) ? re : new RuntimeException(e);
+        }
+    }
+
+    /**
+     * 文书提交后异步打标（由 TagWorker 消费 doc_submit 事件调用）。
+     *
+     * <p>按提交时存档的模板快照中声明的标签字段（{@link DocSchema#tagSpecs()}）逐项打标：
+     * 学校 → 年级 / 班级 → 模板勾选的其他回写字段。字段值来自存档的 field_data，
+     * 多选逐个取值，空值与超长值跳过。所有本地关联逐项写入，企微同步汇总后一次性批量提交，
+     * 避免并发 45035 冲突。</p>
+     *
+     * <p>与 {@link #applyFormTags} 不同，本方法不更新提交记录（表中无打标结果字段），
+     * 且异常仅记录日志、不向调用方抛出，打标失败不影响文书提交主链路。</p>
+     *
+     * @param externalUserId 企微客户外部用户ID
+     * @param userId         当前接待员工的企微用户ID（企微打标 API 鉴权用）
+     * @param submissionId   文书提交记录ID
+     * @param schoolName     事件携带的学校名，可为空
+     */
+    @Transactional
+    public void applyDocTags(String externalUserId, String userId,
+                             Long submissionId, String schoolName) {
+        try {
+            if (externalUserId == null || userId == null || submissionId == null) {
+                log.warn("文书打标缺少关键参数: external={}, userid={}, submissionId={}",
+                    externalUserId, userId, submissionId);
+                return;
+            }
+
+            Customer customer = customerRepo.findByExternalUserid(externalUserId).orElse(null);
+            if (customer == null || customer.getStatus() == Customer.CustomerStatus.deleted) {
+                log.warn("客户不存在或已删除: {}", externalUserId);
+                return;
+            }
+
+            DocSubmission submission = docSubmissionRepo.findById(submissionId).orElse(null);
+            if (submission == null) {
+                log.warn("文书提交不存在: {}", submissionId);
+                return;
+            }
+
+            Map<String, Object> fieldData = objectMapper.readValue(
+                submission.getFieldData(), new TypeReference<Map<String, Object>>() { });
+            DocSchema schema = DocPdfService.parseSnapshot(submission.getTemplateSnapshot()).schema();
+
+            List<DocTagPlanner.TagAssignment> assignments = docTagPlanner.plan(
+                schema, fieldData, schoolName, submission.getRegionCity());
+
+            List<String> appliedTags = new ArrayList<>();
+            java.util.List<String> pendingWecomTagIds = new java.util.ArrayList<>();
+
+            for (DocTagPlanner.TagAssignment assignment : assignments) {
+                Tag tag = getOrCreateTag(assignment.name(), Tag.TagType.form, null,
+                    assignment.groupKeyword());
+                bindCustomerTag(customer.getId(), tag.getId(), "form");
+                if (tag.getWecomTagId() != null) {
+                    pendingWecomTagIds.add(tag.getWecomTagId());
+                    appliedTags.add(tag.getName());
+                } else {
+                    leakMetrics.tagSkipNoWecomTagId();
+                    log.warn("企微打标跳过(无wecomTagId): tag={}", tag.getName());
+                }
+            }
+
+            // 一次性批量同步所有标签到企微（避免并发 45035 冲突）
+            if (!pendingWecomTagIds.isEmpty()) {
+                wecomApi.markTag(externalUserId, userId, pendingWecomTagIds);
+            }
+
+            log.info("文书打标完成: external={}, submissionId={}, tags={}",
+                externalUserId, submissionId, appliedTags);
+        } catch (Exception e) {
+            log.error("文书打标异常: external={}, submissionId={}",
+                externalUserId, submissionId, e);
         }
     }
 }
