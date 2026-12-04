@@ -116,6 +116,19 @@
             <artifactId>poi-ooxml</artifactId>
             <version>5.4.0</version>
         </dependency>
+        <!-- 文书表单：HTML+CSS 渲染为 A4 PDF（含 PDFBox 2.x） -->
+        <dependency>
+            <groupId>com.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>1.0.10</version>
+        </dependency>
+        <!-- 覆盖 openhtmltopdf 传递的 PDFBox 2.0.24：2.0.30 修复了 format-12 cmap
+             反查把同一字形映射到错误 Unicode（兼容区/部首）的缺陷，否则 PDF 文本提取乱码。 -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>2.0.30</version>
+        </dependency>
         <dependency>
             <groupId>com.google.zxing</groupId>
             <artifactId>core</artifactId>

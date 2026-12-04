@@ -1,0 +1,97 @@
+package com.bookstore.qrcode.service;
+
+import com.bookstore.qrcode.dto.DocSchema;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.Test;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class DocPdfServiceTest {
+
+    private final DocPdfService service = new DocPdfService();
+    private final DocSchemaParser parser = new DocSchemaParser(new ObjectMapper());
+
+    private static final String SCHEMA_JSON = """
+      {"sections":[
+        {"title":"一、学生及家长基本信息","blocks":[
+          {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+          {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true}
+        ]},
+        {"title":"二、政策知晓说明","blocks":[
+          {"type":"regionText","key":"policy_text","label":"政策正文"},
+          {"type":"readonly","label":"学校监督电话","source":"school_supervision_phone"},
+          {"type":"readonly","label":"教育局监督电话","source":"bureau_supervision_phone"},
+          {"type":"link","key":"directory_pdf","label":"点击查看教辅目录"}
+        ]},
+        {"title":"三、确认申请代购","blocks":[
+          {"type":"paragraph","text":"本人自愿申请学校代购选定教辅。"},
+          {"type":"consent","text":"我已阅读并同意上述政策说明","required":true},
+          {"type":"signature","label":"家长确认签字","required":true},
+          {"type":"date","label":"签字日期"}
+        ]}
+      ]}
+      """;
+
+    @Test
+    void 生成包含标题政策字段与目录URL的PDF() throws Exception {
+        byte[] pdf = service.render(ctxWithName("张三"));
+        try (PDDocument doc = PDDocument.load(pdf)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertThat(text)
+                .contains("学生家长自愿购买教辅材料确认书")
+                .contains("张三").contains("七年级").contains("0931-12345678")
+                .contains("https://example.com/catalog.pdf")
+                .contains("我已阅读并同意");
+        }
+    }
+
+    @Test
+    void 用户输入被HTML转义() throws Exception {
+        String text = extract(service.render(ctxWithName("<script>alert(1)</script>")));
+        assertThat(text).contains("<script>alert(1)</script>");
+    }
+
+    private DocPdfService.DocPdfContext ctxWithName(String studentName) throws IOException {
+        DocSchema schema = parser.parse(SCHEMA_JSON);
+        parser.validate(schema);
+        return new DocPdfService.DocPdfContext(
+            "学生家长自愿购买教辅材料确认书",
+            "（2026 年秋季学期）",
+            "甘肃省新华书店有限责任公司",
+            schema,
+            Map.of("studentName", studentName),
+            Map.of(
+                "policy_text", "根据相关政策，学校可代购教辅材料。\n第二行政策说明。",
+                "bureau_supervision_phone", "0931-87654321",
+                "directory_pdf", "https://example.com/catalog.pdf"),
+            "兰州一中",
+            "七年级",
+            "2班",
+            "0931-12345678",
+            signaturePng(),
+            LocalDateTime.of(2026, 12, 4, 10, 0));
+    }
+
+    private static byte[] signaturePng() throws IOException {
+        BufferedImage image = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
+    private static String extract(byte[] pdf) throws IOException {
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            return new PDFTextStripper().getText(doc);
+        }
+    }
+}
