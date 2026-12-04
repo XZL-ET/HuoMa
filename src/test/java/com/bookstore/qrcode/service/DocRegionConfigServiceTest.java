@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -174,6 +176,44 @@ class DocRegionConfigServiceTest {
             .hasMessageContaining("文件");
 
         verify(storageService, never()).storeCatalog(any());
+    }
+
+    @Test
+    @DisplayName("目录 PDF 恰好 20MB 时允许上传")
+    void 目录PDF刚好20MB允许() {
+        DocRegionConfig existing = DocRegionConfig.builder()
+            .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true).build();
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
+        when(storageService.storeCatalog(any()))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getOriginalFilename()).thenReturn("目录.pdf");
+        when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES);
+
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", file, "admin");
+
+        assertThat(service.parseVariables(saved)).containsKey("directory_pdf");
+        verify(storageService).storeCatalog(file);
+    }
+
+    @Test
+    @DisplayName("目录 PDF 超过 20MB 被拒绝，不落库")
+    void 目录PDF超过20MB被拒绝() {
+        DocRegionConfig existing = DocRegionConfig.builder()
+            .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true).build();
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getOriginalFilename()).thenReturn("目录.pdf");
+        when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES + 1);
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", file, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("20MB");
+
+        verify(storageService, never()).storeCatalog(any());
+        verify(regionRepo, never()).save(any());
     }
 
     @Test

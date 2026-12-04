@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -81,5 +82,23 @@ public class GlobalControllerAdvice {
         }
         ra.addFlashAttribute("error", msg);
         return "redirect:/qrcodes";
+    }
+
+    /**
+     * 处理超过 servlet multipart 上限的上传（请求解析阶段抛出，此时尚未定位到控制器）。
+     * <p>地区文书页的目录上传上限为 20MB（服务侧校验），servlet 层放宽到 21MB；
+     * 再超限则重定向回地区文书页并提示，而不是裸奔 500。其它上传路径维持原有异常语义。</p>
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Object handleMaxUploadSize(MaxUploadSizeExceededException ex,
+                                      HttpServletRequest request,
+                                      RedirectAttributes ra) {
+        String uri = request.getRequestURI();
+        if (uri != null && uri.startsWith("/admin/doc-regions")) {
+            ra.addFlashAttribute("error", "目录文件过大，请上传不超过 20MB 的 PDF");
+            return "redirect:/admin/doc-regions";
+        }
+        // 其它上传功能不改动语义：继续按原样抛出（由容器返回 500）。
+        throw ex;
     }
 }

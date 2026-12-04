@@ -17,8 +17,10 @@ spring:
       schema-locations: classpath:schema.sql  # 建表 DDL 脚本路径
   servlet:
     multipart:
-      max-file-size: 15MB         # 上传文件大小限制（地区封面服务侧校验 10MB，Spring 层放宽以便给出友好提示）
-      max-request-size: 20MB
+      # Spring 层仅做兜底：上限须高于各地服务侧校验（地区封面 10MB、地区目录 20MB），
+      # 以便超限时由服务侧抛出中文提示，而不是在解析阶段直接 500。
+      max-file-size: 21MB
+      max-request-size: 25MB
   transaction:
     default-timeout: 30s    # 全局事务超时，防止 DB 连接被长期占用
   flyway:
