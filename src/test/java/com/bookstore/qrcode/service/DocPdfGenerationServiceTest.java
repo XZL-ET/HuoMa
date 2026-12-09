@@ -119,6 +119,71 @@ class DocPdfGenerationServiceTest {
             .isInstanceOf(IllegalStateException.class);
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("按提交年级把目录逐页图片追加到成稿 PDF")
+    void 按年级追加目录图片() {
+        DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+        String snapshot = DocPdfService.snapshotJson("确认书", null, null,
+            new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
+        String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"
+            + "{\"url\":\"https://oss/g1.pdf\",\"key\":\"doc-catalogs/g1.pdf\",\"images\":["
+            + "{\"url\":\"a\",\"key\":\"doc-catalogs/g1-p1.png\"},"
+            + "{\"url\":\"b\",\"key\":\"doc-catalogs/g1-p2.png\"}]}}}}";
+        DocSubmission row = DocSubmission.builder()
+            .id(100L).qrCodeId(3L).schoolName("城关一小").grade("一年级").className("2班")
+            .templateSnapshot(snapshot).fieldData("{\"studentName\":\"张三\"}")
+            .regionVarsSnapshot(vars)
+            .submittedAt(LocalDateTime.of(2026, 12, 9, 10, 0)).viewToken("tok").voided(false)
+            .build();
+        when(pdfService.render(any())).thenReturn(new byte[]{9});
+        when(pdfService.appendImages(any(), any())).thenReturn(new byte[]{7, 7});
+        when(storage.readByKey("doc-catalogs/g1-p1.png")).thenReturn(new byte[]{1});
+        when(storage.readByKey("doc-catalogs/g1-p2.png")).thenReturn(new byte[]{2});
+
+        service.generateAndStore(row);
+
+        ArgumentCaptor<byte[]> baseCaptor = ArgumentCaptor.forClass(byte[].class);
+        ArgumentCaptor<List<byte[]>> imgCaptor = ArgumentCaptor.forClass(List.class);
+        verify(pdfService).appendImages(baseCaptor.capture(), imgCaptor.capture());
+        assertThat(baseCaptor.getValue()).containsExactly(9);
+        assertThat(imgCaptor.getValue()).hasSize(2);
+        assertThat(imgCaptor.getValue().get(0)).containsExactly(1);
+        assertThat(imgCaptor.getValue().get(1)).containsExactly(2);
+
+        ArgumentCaptor<byte[]> stored = ArgumentCaptor.forClass(byte[].class);
+        verify(storage).storePdf(stored.capture());
+        assertThat(stored.getValue()).containsExactly(7, 7);
+    }
+
+    @Test
+    @DisplayName("提交年级无对应目录时不追加，成稿即为原 PDF")
+    void 无对应年级不追加() {
+        DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+        String snapshot = DocPdfService.snapshotJson("确认书", null, null,
+            new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
+        String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"
+            + "{\"url\":\"https://oss/g1.pdf\",\"key\":\"doc-catalogs/g1.pdf\",\"images\":"
+            + "[{\"url\":\"a\",\"key\":\"doc-catalogs/g1-p1.png\"}]}}}}";
+        DocSubmission row = DocSubmission.builder()
+            .id(100L).qrCodeId(3L).schoolName("城关一小").grade("二年级").className("2班")
+            .templateSnapshot(snapshot).fieldData("{}")
+            .regionVarsSnapshot(vars)
+            .submittedAt(LocalDateTime.of(2026, 12, 9, 10, 0)).viewToken("tok").voided(false)
+            .build();
+        when(pdfService.render(any())).thenReturn(new byte[]{9});
+
+        service.generateAndStore(row);
+
+        verify(pdfService, never()).appendImages(any(), any());
+        verify(storage, never()).readByKey(any());
+        ArgumentCaptor<byte[]> stored = ArgumentCaptor.forClass(byte[].class);
+        verify(storage).storePdf(stored.capture());
+        assertThat(stored.getValue()).containsExactly(9);
+    }
+
     private static DocSubmission submission(String signatureKey, String pdfKey) {
         String snapshot = DocPdfService.snapshotJson(
             "确认书", "请核对信息", "落款", new DocSchema(List.of()));

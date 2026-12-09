@@ -6,10 +6,18 @@ import com.bookstore.qrcode.dto.DocSchema.Section;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -140,6 +149,54 @@ public class DocPdfService {
             return out.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException("PDF 生成失败", e);
+        }
+    }
+
+    /**
+     * 把逐页图片（PNG/JPEG 字节）作为新的页追加到 PDF 末尾，等比缩放居中。
+     *
+     * <p>页尺寸沿用原 PDF 首页；空输入或无可解码图片时原样返回 {@code basePdf}，
+     * 保证「没有目录」时成稿不变。逐张解码、及时 {@code flush()}，控制峰值内存。</p>
+     */
+    public byte[] appendImages(byte[] basePdf, List<byte[]> images) {
+        if (basePdf == null || basePdf.length == 0 || images == null || images.isEmpty()) {
+            return basePdf;
+        }
+        try (PDDocument doc = PDDocument.load(basePdf)) {
+            PDRectangle size = doc.getNumberOfPages() > 0
+                ? doc.getPage(0).getMediaBox() : PDRectangle.A4;
+            float pageWidth = size.getWidth();
+            float pageHeight = size.getHeight();
+            boolean appended = false;
+            for (byte[] image : images) {
+                if (image == null || image.length == 0) {
+                    continue;
+                }
+                BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(image));
+                if (buffered == null) {
+                    continue;
+                }
+                PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
+                doc.addPage(page);
+                try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
+                    PDImageXObject xObject = LosslessFactory.createFromImage(doc, buffered);
+                    float scale = Math.min(pageWidth / xObject.getWidth(), pageHeight / xObject.getHeight());
+                    float drawWidth = xObject.getWidth() * scale;
+                    float drawHeight = xObject.getHeight() * scale;
+                    content.drawImage(xObject, (pageWidth - drawWidth) / 2f,
+                        (pageHeight - drawHeight) / 2f, drawWidth, drawHeight);
+                }
+                buffered.flush();
+                appended = true;
+            }
+            if (!appended) {
+                return basePdf;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("追加目录图片页失败", e);
         }
     }
 

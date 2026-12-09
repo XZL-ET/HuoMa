@@ -1,5 +1,6 @@
 package com.bookstore.qrcode.service;
 
+import com.bookstore.qrcode.dto.DocSchema;
 import com.bookstore.qrcode.entity.DocSubmission;
 import com.bookstore.qrcode.repository.DocSubmissionRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -9,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -56,10 +59,65 @@ public class DocPdfGenerationService {
             fieldData, regionVars, submission.getSchoolName(), submission.getGrade(),
             submission.getClassName(), schoolPhone, signaturePng,
             submission.getSubmittedAt() == null ? LocalDateTime.now() : submission.getSubmittedAt()));
+        List<byte[]> catalogImages = loadCatalogImages(snapshot.schema(), regionVars, submission.getGrade());
+        if (!catalogImages.isEmpty()) {
+            pdfBytes = pdfService.appendImages(pdfBytes, catalogImages);
+        }
         FileStorageService.StoredFile pdfFile = storageService.storePdf(pdfBytes);
         submission.setPdfUrl(pdfFile.url());
         submission.setPdfKey(pdfFile.key());
         return submissionRepo.save(submission);
+    }
+
+    /**
+     * 从地区变量快照按模板顺序解析各文件链接块对应提交年级的目录页图片，按 key 从 OSS 读取。
+     * 非 byGrade 取变量自身的 {@code images}；byGrade 取 {@code grades[提交年级].images}。
+     * 任一图片读取失败（返回 null）则跳过该页，不阻断确认单存档。
+     */
+    private List<byte[]> loadCatalogImages(DocSchema schema, Map<String, Object> regionVars, String grade) {
+        if (schema == null || schema.sections() == null || regionVars == null) {
+            return List.of();
+        }
+        List<byte[]> images = new ArrayList<>();
+        for (DocSchema.Section section : schema.sections()) {
+            if (section == null || section.blocks() == null) {
+                continue;
+            }
+            for (DocSchema.Block block : section.blocks()) {
+                if (block == null || !"link".equals(block.type()) || block.key() == null) {
+                    continue;
+                }
+                Object value = regionVars.get(block.key());
+                if (block.byGrade()) {
+                    value = resolveGrade(value, grade);
+                }
+                collectImageBytes(value, images);
+            }
+        }
+        return images;
+    }
+
+    private static Object resolveGrade(Object value, String grade) {
+        if (value instanceof Map<?, ?> outer && outer.get("grades") instanceof Map<?, ?> grades) {
+            return grade == null ? null : grades.get(grade.trim());
+        }
+        return null;
+    }
+
+    private void collectImageBytes(Object value, List<byte[]> sink) {
+        if (!(value instanceof Map<?, ?> map) || !(map.get("images") instanceof List<?> images)) {
+            return;
+        }
+        for (Object item : images) {
+            if (!(item instanceof Map<?, ?> image) || !(image.get("key") instanceof String key)
+                || key.isBlank()) {
+                continue;
+            }
+            byte[] bytes = storageService.readByKey(key);
+            if (bytes != null && bytes.length > 0) {
+                sink.add(bytes);
+            }
+        }
     }
 
     private static DocPdfService.TemplateSnapshot parseSnapshot(String json) {

@@ -133,6 +133,22 @@ class DocPdfServiceTest {
             .isGreaterThan(stripper.nameX + 100);
     }
 
+    @Test
+    void 追加目录图片另起新页() throws Exception {
+        byte[] base = service.render(ctxWithName("张三"));
+        int basePages = pageCount(base);
+
+        byte[] merged = service.appendImages(base, List.of(pngBytes(20, 30), pngBytes(40, 40)));
+
+        assertThat(pageCount(merged)).isEqualTo(basePages + 2);
+    }
+
+    @Test
+    void 无目录图片时原样返回() throws Exception {
+        byte[] base = service.render(ctxWithName("张三"));
+        assertThat(service.appendImages(base, List.of())).isSameAs(base);
+    }
+
     private DocPdfService.DocPdfContext ctxWithName(String studentName) throws IOException {
         DocSchema schema = parser.parse(SCHEMA_JSON);
         parser.validate(schema);
@@ -159,6 +175,19 @@ class DocPdfServiceTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
         return out.toByteArray();
+    }
+
+    private static byte[] pngBytes(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
+    private static int pageCount(byte[] pdf) throws IOException {
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            return doc.getNumberOfPages();
+        }
     }
 
     private static String extract(byte[] pdf) throws IOException {
