@@ -31,6 +31,7 @@ public class FileStorageService {
 
     private static final Set<String> ALLOWED_EXT = Set.of("png", "jpg", "jpeg", "gif", "webp");
     private static final Set<String> DOC_ALLOWED_EXT = Set.of("pdf", "png", "jpg", "jpeg");
+    private static final Set<String> VIDEO_ALLOWED_EXT = Set.of("mp4");
 
     @Value("${oss.endpoint:}")
     private String ossEndpoint;
@@ -55,6 +56,8 @@ public class FileStorageService {
     private String docSignatureDir;
     @Value("${upload.doc-catalog-dir:./data/uploads/doc-catalogs}")
     private String docCatalogDir;
+    @Value("${upload.welcome-videos-dir:./data/uploads/welcome-videos}")
+    private String welcomeVideosDir;
 
     /** 存储结果：访问 URL 与存储键（{@code dirKey + "/" + filename}）。 */
     public record StoredImage(String url, String key) {}
@@ -95,6 +98,18 @@ public class FileStorageService {
     public StoredFile storeDocument(MultipartFile file, String dirKey) {
         if (file == null || file.isEmpty()) return null;
         return storeAny(file, dirKey, DOC_ALLOWED_EXT, "文件");
+    }
+
+    /**
+     * 存储地区欢迎语原生视频（仅 {@code mp4}）。空文件返回 null。
+     * <p>
+     * 逻辑目录键固定为 {@code "welcome-videos"}，返回存储键 {@code dirKey + "/" + filename}。
+     *
+     * @param dirKey 逻辑目录：{@code "welcome-videos"}
+     */
+    public StoredFile storeVideo(MultipartFile file, String dirKey) {
+        if (file == null || file.isEmpty()) return null;
+        return storeAny(file, dirKey, VIDEO_ALLOWED_EXT, "视频");
     }
 
     /**
@@ -272,6 +287,7 @@ public class FileStorageService {
         if ("doc-pdfs".equals(dirKey)) return docPdfDir;
         if ("doc-signatures".equals(dirKey)) return docSignatureDir;
         if ("doc-catalogs".equals(dirKey)) return docCatalogDir;
+        if ("welcome-videos".equals(dirKey)) return welcomeVideosDir;
         return gradeCoverDir;
     }
 
