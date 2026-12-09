@@ -568,6 +568,7 @@ CREATE TABLE IF NOT EXISTS doc_region_config (
     template_id BIGINT NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     variables CLOB,
+    welcome_text VARCHAR(500),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_doc_region UNIQUE (region_city, region_district)

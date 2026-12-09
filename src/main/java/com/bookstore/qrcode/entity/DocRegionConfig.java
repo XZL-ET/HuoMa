@@ -45,6 +45,10 @@ public class DocRegionConfig {
     @Column(columnDefinition = "JSON")
     private String variables;
 
+    /** 加好友欢迎语；null 表示沿用现有继承链 */
+    @Column(name = "welcome_text", length = 500)
+    private String welcomeText;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
