@@ -12,6 +12,7 @@ import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocStatsService;
 import com.bookstore.qrcode.service.DocTemplateService;
 import com.bookstore.qrcode.service.OperationLogService;
+import com.bookstore.qrcode.service.SchoolSelectionService;
 import com.bookstore.qrcode.service.SchoolSupervisionPhoneService;
 import com.bookstore.qrcode.service.TagService;
 import org.junit.jupiter.api.DisplayName;
@@ -63,6 +64,7 @@ class DocSecurityWebTest {
     // 地区后台依赖
     @MockBean private DocRegionConfigService regionService;
     @MockBean private SchoolSupervisionPhoneService phoneService;
+    @MockBean private SchoolSelectionService schoolSelectionService;
     @MockBean private SchoolRepository schoolRepo;
     @MockBean private OperationLogService operationLogService;
     // 安全配置依赖
