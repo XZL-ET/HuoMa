@@ -1066,6 +1066,42 @@ public class WecomApiClient {
         }
     }
 
+    /**
+     * 上传视频临时素材到企微。
+     * <p>
+     * <b>企微接口：</b>{@code POST /cgi-bin/media/upload?access_token=...&type=video}
+     * <p>以 {@code multipart/form-data} 形式提交，表单字段名为 {@code media}。
+     * 上传成功后返回的 media_id 可在欢迎语等消息附件中引用，有效期 3 天。
+     *
+     * @param bytes    视频字节内容
+     * @param filename 文件名（含扩展名，如 {@code intro.mp4}）
+     * @return 企微返回的 media_id 字符串
+     * @throws WecomApiException 上传失败时抛出；非零 errcode 按现有规则分类
+     */
+    public String uploadMediaVideo(byte[] bytes, String filename) {
+        String url = BASE_URL + "/media/upload?access_token=" + getAccessToken() + "&type=video";
+        try {
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            body.add("media", new ByteArrayResource(bytes) {
+                @Override
+                public String getFilename() {
+                    return filename;
+                }
+            });
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
+            String resp = restTemplate.postForObject(url, entity, String.class);
+            JsonNode node = parseAndCheck(resp, "上传视频素材");
+            return node.get("media_id").asText();
+        } catch (WecomApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new WecomTransientException(-1,
+                "上传视频素材失败: " + e.getMessage(), null);
+        }
+    }
+
     // ========================================================================
     //  内部工具方法
     // ========================================================================
