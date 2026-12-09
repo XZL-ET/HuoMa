@@ -10,6 +10,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.core.io.ClassPathResource;
@@ -167,7 +168,9 @@ public class DocPdfService {
                 ? doc.getPage(0).getMediaBox() : PDRectangle.A4;
             float pageWidth = size.getWidth();
             float pageHeight = size.getHeight();
-            boolean appended = false;
+            int basePageCount = doc.getNumberOfPages();
+            int appendedCount = 0;
+            PDType0Font footerFont = null;
             for (byte[] image : images) {
                 if (image == null || image.length == 0) {
                     continue;
@@ -175,6 +178,9 @@ public class DocPdfService {
                 BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(image));
                 if (buffered == null) {
                     continue;
+                }
+                if (footerFont == null) {
+                    footerFont = PDType0Font.load(doc, new ByteArrayInputStream(canonicalFontBytes()), true);
                 }
                 PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
                 doc.addPage(page);
@@ -185,10 +191,11 @@ public class DocPdfService {
                     float drawHeight = xObject.getHeight() * scale;
                     content.drawImage(xObject, (pageWidth - drawWidth) / 2f,
                         (pageHeight - drawHeight) / 2f, drawWidth, drawHeight);
+                    drawFooter(content, footerFont, pageWidth, basePageCount + ++appendedCount);
                 }
                 buffered.flush();
-                appended = true;
             }
+            boolean appended = appendedCount > 0;
             if (!appended) {
                 return basePdf;
             }
@@ -198,6 +205,20 @@ public class DocPdfService {
         } catch (IOException e) {
             throw new IllegalStateException("追加目录图片页失败", e);
         }
+    }
+
+    /** 在目录附页底部居中画「第 N 页」，字号与颜色沿用正文页脚。 */
+    private static void drawFooter(PDPageContentStream content, PDType0Font font,
+                                   float pageWidth, int pageNo) throws IOException {
+        String text = "第 " + pageNo + " 页";
+        float fontSize = 9f;
+        float textWidth = font.getStringWidth(text) / 1000f * fontSize;
+        content.setNonStrokingColor(85, 85, 85);
+        content.beginText();
+        content.setFont(font, fontSize);
+        content.newLineAtOffset((pageWidth - textWidth) / 2f, 30f);
+        content.showText(text);
+        content.endText();
     }
 
     /** 把标题/副标题/页脚/schema 序列化为快照 JSON（提交与成稿页复用）。 */
@@ -370,9 +391,9 @@ public class DocPdfService {
             case "readonly" -> body.append("<p>")
                 .append(labelSpan(block.label()))
                 .append("<span class=\"value\">").append(esc(readonlyValue(ctx, regionVars, block))).append("</span></p>");
-            case "link" -> body.append("<p>")
-                .append(labelSpan(block.label()))
-                .append("<span class=\"value\">").append(esc(linkValue(regionVars, block, ctx.grade()))).append("</span></p>");
+            case "link" -> {
+                // 目录以附页形式并入成稿（见 DocPdfGenerationService#loadCatalogImages），正文不再打印链接
+            }
             case "consent" -> body.append("<p class=\"consent\">✓ ").append(esc(block.text())).append("</p>");
             case "signature" -> appendSignature(body, ctx, block);
             case "date" -> body.append("<p class=\"date\">")
@@ -430,21 +451,6 @@ public class DocPdfService {
             return valueText(regionVars.get("bureau_supervision_phone"));
         }
         return "—";
-    }
-
-    private String linkValue(Map<String, Object> regionVars, Block block, String grade) {
-        Object value = block.key() == null ? null : regionVars.get(block.key());
-        if (block.byGrade()) {
-            if (value instanceof Map<?, ?> map && map.get("grades") instanceof Map<?, ?> grades) {
-                value = grade == null ? null : grades.get(grade.trim());
-            } else {
-                value = null;
-            }
-        }
-        if (value instanceof Map<?, ?> map) {
-            value = map.get("url");
-        }
-        return valueText(value);
     }
 
     private String dateValue(DocPdfContext ctx, Map<String, Object> fieldData, Block block,

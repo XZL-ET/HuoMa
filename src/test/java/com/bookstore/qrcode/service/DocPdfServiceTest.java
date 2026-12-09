@@ -45,14 +45,14 @@ class DocPdfServiceTest {
       """;
 
     @Test
-    void 生成包含标题政策字段与目录URL的PDF() throws Exception {
+    void 生成包含标题政策字段的PDF() throws Exception {
         byte[] pdf = service.render(ctxWithName("张三"));
         try (PDDocument doc = PDDocument.load(pdf)) {
             String text = new PDFTextStripper().getText(doc);
             assertThat(text)
                 .contains("学生家长自愿购买教辅材料确认书")
                 .contains("张三").contains("七年级").contains("0931-12345678")
-                .contains("https://example.com/catalog.pdf")
+                .doesNotContain("https://example.com/catalog.pdf")
                 .contains("我已阅读并同意")
                 .contains("✓")
                 .doesNotContain("☑");
@@ -63,59 +63,6 @@ class DocPdfServiceTest {
     void 用户输入被HTML转义() throws Exception {
         String text = extract(service.render(ctxWithName("<script>alert(1)</script>")));
         assertThat(text).contains("<script>alert(1)</script>");
-    }
-
-    @Test
-    void 按年级链接取提交年级的文件() throws Exception {
-        String byGradeSchema = """
-          {"sections":[
-            {"title":"一","blocks":[
-              {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
-              {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true}
-            ]},
-            {"title":"二","blocks":[
-              {"type":"link","key":"directory_pdf","label":"点击查看教辅目录","byGrade":true}
-            ]}
-          ]}
-          """;
-        DocSchema schema = parser.parse(byGradeSchema);
-        parser.validate(schema);
-        Map<String, Object> vars = Map.of("directory_pdf", Map.of("grades", Map.of(
-            "一年级", Map.of("url", "https://example.com/g1.pdf", "key", "k1"),
-            "二年级", Map.of("url", "https://example.com/g2.pdf", "key", "k2"))));
-
-        String text = extract(service.render(new DocPdfService.DocPdfContext(
-            "确认书", null, null, schema, Map.of("studentName", "张三"), vars,
-            "兰州一中", "二年级", "2班", "0931-1", null, LocalDateTime.of(2026, 12, 9, 10, 0))));
-
-        assertThat(text).contains("https://example.com/g2.pdf")
-            .doesNotContain("https://example.com/g1.pdf");
-    }
-
-    @Test
-    void 按年级链接缺文件时显示占位符() throws Exception {
-        String byGradeSchema = """
-          {"sections":[
-            {"title":"一","blocks":[
-              {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
-              {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true}
-            ]},
-            {"title":"二","blocks":[
-              {"type":"link","key":"directory_pdf","label":"点击查看教辅目录","byGrade":true}
-            ]}
-          ]}
-          """;
-        DocSchema schema = parser.parse(byGradeSchema);
-        parser.validate(schema);
-        Map<String, Object> vars = Map.of("directory_pdf", Map.of("grades", Map.of(
-            "一年级", Map.of("url", "https://example.com/g1.pdf", "key", "k1"),
-            "二年级", Map.of("url", "https://example.com/g2.pdf", "key", "k2"))));
-
-        String text = extract(service.render(new DocPdfService.DocPdfContext(
-            "确认书", null, null, schema, Map.of("studentName", "张三"), vars,
-            "兰州一中", "三年级", "2班", "0931-1", null, LocalDateTime.of(2026, 12, 9, 10, 0))));
-
-        assertThat(text).contains("—");
     }
 
     @Test
@@ -141,6 +88,10 @@ class DocPdfServiceTest {
         byte[] merged = service.appendImages(base, List.of(pngBytes(20, 30), pngBytes(40, 40)));
 
         assertThat(pageCount(merged)).isEqualTo(basePages + 2);
+        String text = extract(merged);
+        assertThat(text)
+            .contains("第 " + (basePages + 1) + " 页")
+            .contains("第 " + (basePages + 2) + " 页");
     }
 
     @Test
