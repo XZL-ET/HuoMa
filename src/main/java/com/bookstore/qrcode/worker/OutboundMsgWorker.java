@@ -265,15 +265,21 @@ public class OutboundMsgWorker {
                 .orElse("欢迎来到XX书店家校服务！");
         }
 
-        // 地区覆盖：活码所在城市+区县命中启用配置时，覆盖欢迎语并追加小程序卡
+        // 地区覆盖：学校行优先、回退区县通用行；命中时覆盖欢迎语并追加小程序卡
         RegionWelcomeConfig regionCfg = null;
         if (qrCodeId != null && regionCity != null && regionDistrict != null) {
-            regionCfg = regionWelcomeService.findEnabled(regionCity, regionDistrict).orElse(null);
-            if (regionCfg != null && !isBlank(regionCfg.getWelcomeText())) {
-                welcomeText = regionCfg.getWelcomeText();
+            RegionWelcomeConfigService.ResolvedWelcome resolved = regionWelcomeService
+                .resolve(regionCity, regionDistrict, qr == null ? null : qr.getSchoolId())
+                .orElse(null);
+            if (resolved != null) {
+                if (!isBlank(resolved.welcomeText())) {
+                    welcomeText = resolved.welcomeText();
+                }
+                regionCfg = resolved.cardConfig();
             }
         }
-        Map<String, Object> mpAttach = regionCfg == null ? null : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
+        Map<String, Object> mpAttach = regionCfg == null ? null
+            : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
 
         // 文书地区覆盖：命中文书地区且配置了欢迎语时优先于地区欢迎语
         if (qrCodeId != null && regionCity != null && regionDistrict != null) {

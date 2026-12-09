@@ -253,17 +253,6 @@ public class RegionWelcomeConfigService {
         }
     }
 
-    /**
-     * 仅按区县查找已启用配置（兼容未迁移的调用方，Task 3 移除）。
-     *
-     * @param regionCity     城市
-     * @param regionDistrict 区县
-     * @return 命中的区县通用配置
-     */
-    public Optional<RegionWelcomeConfig> findEnabled(String regionCity, String regionDistrict) {
-        return resolve(regionCity, regionDistrict, null).map(ResolvedWelcome::cardConfig);
-    }
-
     // ==================== 小程序卡附件 ====================
 
     /**

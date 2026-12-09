@@ -211,6 +211,62 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 学校作用域优先
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("学校行覆盖区县行文案与卡")
+    void schoolRowOverridesDistrict() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());           // schoolId=SCH-RW-1
+        regionRepo.save(cardConfig().schoolId("").welcomeText("区县文案").build());
+        regionRepo.save(cardConfig().schoolId(qr.getSchoolId()).schoolName("XX学校")
+            .welcomeText("学校文案").build());
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String,Object>>> cap = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi).sendWelcomeMsg(eq("wc"), eq("学校文案"), cap.capture());
+        assertEquals(2, cap.getValue().size()); // 表单卡 + 学校小程序卡
+    }
+
+    @Test
+    @DisplayName("学校行无卡 → 即使区县行有卡也不发卡")
+    void schoolWithoutCardSuppressesDistrictCard() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
+        regionRepo.save(cardConfig().schoolId("").build());                      // 区县：有卡
+        regionRepo.save(RegionWelcomeConfig.builder()
+            .regionCity("佛山市").regionDistrict("禅城区")
+            .schoolId(qr.getSchoolId()).schoolName("XX学校")
+            .welcomeText("学校文案").enabled(true).build());                      // 学校：无卡
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String,Object>>> cap = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi).sendWelcomeMsg(eq("wc"), eq("学校文案"), cap.capture());
+        assertEquals(1, cap.getValue().size());
+        assertEquals("link", cap.getValue().get(0).get("msgtype"));
+    }
+
+    @Test
+    @DisplayName("学校行文案留空 → 用区县文案，学校卡生效")
+    void schoolBlankTextInheritsDistrictText() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
+        regionRepo.save(cardConfig().schoolId("").mpAppid(null).mpPicMediaId(null)
+            .mpMediaUploadedAt(null).welcomeText("区县文案").build());
+        regionRepo.save(cardConfig().schoolId(qr.getSchoolId()).schoolName("XX学校")
+            .welcomeText(null).build());
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String,Object>>> cap = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi).sendWelcomeMsg(eq("wc"), eq("区县文案"), cap.capture());
+        assertEquals(2, cap.getValue().size());
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 种子数据 & 事件构造
     // ═══════════════════════════════════════════════════════════════
 
