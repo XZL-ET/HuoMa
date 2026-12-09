@@ -167,7 +167,7 @@ public class AdminDocRegionController {
                                  Authentication authentication,
                                  RedirectAttributes redirect) {
         try {
-            regionService.uploadVariable(id, key, file, operator(authentication));
+            regionService.uploadVariable(id, key, null, file, operator(authentication));
             redirect.addFlashAttribute("message", "目录文件已上传");
         } catch (Exception e) {
             log.warn("上传地区目录文件失败: id={}, key={}", id, key, e);

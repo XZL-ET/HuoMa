@@ -43,6 +43,7 @@ public class DocRegionConfigService {
     private final DocDocumentStorageService storageService;
     private final OperationLogService operationLogService;
     private final ObjectMapper objectMapper;
+    private final SchoolSelectionService schoolSelectionService;
 
     /**
      * 保存表单：地区、模板、启用开关与本次提交的文本/电话变量。
@@ -151,10 +152,12 @@ public class DocRegionConfigService {
 
     /**
      * 上传目录 PDF：仅接受模板声明的 FILE 变量、pdf 扩展名、≤20MB，存 OSS 后写回 {@code {url,key}}。
+     * 按年级区分的链接（{@code byGrade}）写入 {@code {grades:{年级:{url,key}}}}，年级须在该地区候选或已存年级内。
      * 旧对象不删除，历史 PDF 仍可访问。
      */
     @Transactional
-    public DocRegionConfig uploadVariable(Long id, String key, MultipartFile file, String operator) {
+    public DocRegionConfig uploadVariable(Long id, String key, String grade, MultipartFile file,
+                                          String operator) {
         DocRegionConfig config = get(id);
         DocSchema.Variable variable = variablesOf(config.getTemplateId()).stream()
             .filter(v -> v.key() != null && v.key().equals(key))
@@ -174,15 +177,46 @@ public class DocRegionConfigService {
             throw new IllegalArgumentException("目录文件不能超过 20MB");
         }
 
-        FileStorageService.StoredFile stored = storageService.storeCatalog(file);
         Map<String, Object> variables = new LinkedHashMap<>(parseVariables(config));
-        variables.put(key, Map.of("url", stored.url(), "key", stored.key()));
+        String gradeKey = null;
+        if (variable.byGrade()) {
+            gradeKey = grade == null ? null : grade.trim();
+            if (gradeKey == null || gradeKey.isEmpty()) {
+                throw new IllegalArgumentException("请选择年级");
+            }
+            Set<String> allowed = new LinkedHashSet<>(schoolSelectionService.listGradesForRegion(
+                config.getRegionCity(), config.getRegionDistrict()));
+            Map<String, Object> storedGrades = storedGrades(variables.get(key));
+            storedGrades.keySet().forEach(g -> allowed.add(String.valueOf(g)));
+            if (!allowed.contains(gradeKey)) {
+                throw new IllegalArgumentException("年级不在该地区可选范围: " + gradeKey);
+            }
+        }
+
+        FileStorageService.StoredFile stored = storageService.storeCatalog(file);
+        if (gradeKey != null) {
+            Map<String, Object> grades = new LinkedHashMap<>(storedGrades(variables.get(key)));
+            grades.put(gradeKey, Map.of("url", stored.url(), "key", stored.key()));
+            variables.put(key, Map.of("grades", grades));
+        } else {
+            variables.put(key, Map.of("url", stored.url(), "key", stored.key()));
+        }
         config.setVariables(writeVariables(variables));
 
         DocRegionConfig saved = regionRepo.save(config);
         operationLogService.log(operator, "upload", TARGET_TYPE, String.valueOf(id),
-            "上传目录文件「" + variable.label() + "」");
+            "上传目录文件「" + variable.label() + "」" + (gradeKey == null ? "" : "（" + gradeKey + "）"));
         return saved;
+    }
+
+    /** 取已存的按年级映射；非 byGrade 旧值（{url,key}）或无值时返回空 Map。 */
+    private static Map<String, Object> storedGrades(Object value) {
+        if (value instanceof Map<?, ?> outer && outer.get("grades") instanceof Map<?, ?> grades) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            grades.forEach((g, v) -> result.put(String.valueOf(g), v));
+            return result;
+        }
+        return new LinkedHashMap<>();
     }
 
     private DocTemplate template(Long templateId) {

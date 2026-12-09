@@ -15,10 +15,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -40,6 +42,7 @@ class DocRegionConfigServiceTest {
     @Mock private DocTemplateRepository templateRepo;
     @Mock private DocDocumentStorageService storageService;
     @Mock private OperationLogService operationLogService;
+    @Mock private SchoolSelectionService schoolSelectionService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private DocRegionConfigService service;
@@ -55,10 +58,19 @@ class DocRegionConfigServiceTest {
       ]}
       """;
 
+    private static final String BY_GRADE_SCHEMA = """
+      {"sections":[{"title":"一","blocks":[
+        {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+        {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true},
+        {"type":"link","key":"directory_pdf","label":"教辅目录","byGrade":true}
+      ]}]}
+      """;
+
     @BeforeEach
     void setUp() {
         service = new DocRegionConfigService(regionRepo, templateRepo,
-            new DocSchemaParser(objectMapper), storageService, operationLogService, objectMapper);
+            new DocSchemaParser(objectMapper), storageService, operationLogService, objectMapper,
+            schoolSelectionService);
         lenient().when(templateRepo.findById(1L)).thenReturn(Optional.of(template(1L)));
         lenient().when(regionRepo.save(any(DocRegionConfig.class)))
             .thenAnswer(inv -> inv.getArgument(0));
@@ -146,7 +158,7 @@ class DocRegionConfigServiceTest {
         MockMultipartFile file = new MockMultipartFile(
             "file", "目录.PDF", "application/pdf", new byte[]{1, 2, 3});
 
-        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", file, "admin");
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null, file, "admin");
 
         Map<String, Object> vars = service.parseVariables(saved);
         assertThat(vars).containsEntry("policy_text", "政策A");
@@ -165,13 +177,13 @@ class DocRegionConfigServiceTest {
 
         MockMultipartFile png = new MockMultipartFile(
             "file", "目录.png", "image/png", new byte[]{1});
-        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", png, "admin"))
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null, png, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("PDF");
 
         MockMultipartFile pdf = new MockMultipartFile(
             "file", "目录.pdf", "application/pdf", new byte[]{1});
-        assertThatThrownBy(() -> service.uploadVariable(1L, "policy_text", pdf, "admin"))
+        assertThatThrownBy(() -> service.uploadVariable(1L, "policy_text", null, pdf, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("文件");
 
@@ -191,7 +203,7 @@ class DocRegionConfigServiceTest {
         when(file.getOriginalFilename()).thenReturn("目录.pdf");
         when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES);
 
-        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", file, "admin");
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null, file, "admin");
 
         assertThat(service.parseVariables(saved)).containsKey("directory_pdf");
         verify(storageService).storeCatalog(file);
@@ -208,7 +220,7 @@ class DocRegionConfigServiceTest {
         when(file.getOriginalFilename()).thenReturn("目录.pdf");
         when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES + 1);
 
-        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", file, "admin"))
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null, file, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("20MB");
 
@@ -238,5 +250,71 @@ class DocRegionConfigServiceTest {
     void 无变量解析为空() {
         DocRegionConfig config = DocRegionConfig.builder().id(1L).variables(null).build();
         assertThat(service.parseVariables(config)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("按年级上传写入 grades 映射并保留其它年级")
+    void 按年级上传保留其它年级() {
+        DocTemplate t = DocTemplate.builder().id(2L).name("按年级").title("标题")
+            .schemaJson(BY_GRADE_SCHEMA).build();
+        when(templateRepo.findById(2L)).thenReturn(Optional.of(t));
+        DocRegionConfig existing = DocRegionConfig.builder()
+            .id(2L).regionCity("兰州市").regionDistrict("城关区").templateId(2L).enabled(true)
+            .variables("{\"directory_pdf\":{\"grades\":{\"二年级\":{\"url\":\"https://oss/g2.pdf\",\"key\":\"k2\"}}}}")
+            .build();
+        when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
+        when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
+            .thenReturn(List.of("一年级", "二年级"));
+        when(storageService.storeCatalog(any()))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/g1.pdf", "k1"));
+
+        DocRegionConfig saved = service.uploadVariable(2L, "directory_pdf", "一年级",
+            new MockMultipartFile("file", "一年级.pdf", "application/pdf", new byte[]{1}), "admin");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> var = (Map<String, Object>) service.parseVariables(saved).get("directory_pdf");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> grades = (Map<String, Object>) var.get("grades");
+        assertThat(grades).containsKeys("一年级", "二年级");
+    }
+
+    @Test
+    @DisplayName("非候选年级被拒绝；已存但非候选的年级允许替换")
+    void 年级校验() {
+        DocTemplate t = DocTemplate.builder().id(2L).name("按年级").title("标题")
+            .schemaJson(BY_GRADE_SCHEMA).build();
+        when(templateRepo.findById(2L)).thenReturn(Optional.of(t));
+        DocRegionConfig existing = DocRegionConfig.builder()
+            .id(2L).regionCity("兰州市").regionDistrict("城关区").templateId(2L).enabled(true)
+            .variables("{\"directory_pdf\":{\"grades\":{\"三年级\":{\"url\":\"https://oss/g3.pdf\",\"key\":\"k3\"}}}}")
+            .build();
+        when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
+        when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
+            .thenReturn(List.of("一年级", "二年级"));
+        when(storageService.storeCatalog(any()))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/x.pdf", "kx"));
+
+        MockMultipartFile pdf = new MockMultipartFile("file", "x.pdf", "application/pdf", new byte[]{1});
+        assertThatThrownBy(() -> service.uploadVariable(2L, "directory_pdf", "九年级", pdf, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("年级");
+
+        assertThatCode(() -> service.uploadVariable(2L, "directory_pdf", "三年级", pdf, "admin"))
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("按年级上传缺年级参数被拒绝")
+    void 按年级缺年级被拒() {
+        DocTemplate t = DocTemplate.builder().id(2L).name("按年级").title("标题")
+            .schemaJson(BY_GRADE_SCHEMA).build();
+        when(templateRepo.findById(2L)).thenReturn(Optional.of(t));
+        when(regionRepo.findById(2L)).thenReturn(Optional.of(DocRegionConfig.builder()
+            .id(2L).regionCity("兰州市").regionDistrict("城关区").templateId(2L).enabled(true).build()));
+
+        assertThatThrownBy(() -> service.uploadVariable(2L, "directory_pdf", null,
+            new MockMultipartFile("file", "x.pdf", "application/pdf", new byte[]{1}), "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("年级");
     }
 }
