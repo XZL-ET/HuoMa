@@ -63,6 +63,59 @@ class DocPdfServiceTest {
         assertThat(text).contains("<script>alert(1)</script>");
     }
 
+    @Test
+    void 按年级链接取提交年级的文件() throws Exception {
+        String byGradeSchema = """
+          {"sections":[
+            {"title":"一","blocks":[
+              {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+              {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true}
+            ]},
+            {"title":"二","blocks":[
+              {"type":"link","key":"directory_pdf","label":"点击查看教辅目录","byGrade":true}
+            ]}
+          ]}
+          """;
+        DocSchema schema = parser.parse(byGradeSchema);
+        parser.validate(schema);
+        Map<String, Object> vars = Map.of("directory_pdf", Map.of("grades", Map.of(
+            "一年级", Map.of("url", "https://example.com/g1.pdf", "key", "k1"),
+            "二年级", Map.of("url", "https://example.com/g2.pdf", "key", "k2"))));
+
+        String text = extract(service.render(new DocPdfService.DocPdfContext(
+            "确认书", null, null, schema, Map.of("studentName", "张三"), vars,
+            "兰州一中", "二年级", "2班", "0931-1", null, LocalDateTime.of(2026, 12, 9, 10, 0))));
+
+        assertThat(text).contains("https://example.com/g2.pdf")
+            .doesNotContain("https://example.com/g1.pdf");
+    }
+
+    @Test
+    void 按年级链接缺文件时显示占位符() throws Exception {
+        String byGradeSchema = """
+          {"sections":[
+            {"title":"一","blocks":[
+              {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+              {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true}
+            ]},
+            {"title":"二","blocks":[
+              {"type":"link","key":"directory_pdf","label":"点击查看教辅目录","byGrade":true}
+            ]}
+          ]}
+          """;
+        DocSchema schema = parser.parse(byGradeSchema);
+        parser.validate(schema);
+        Map<String, Object> vars = Map.of("directory_pdf", Map.of("grades", Map.of(
+            "一年级", Map.of("url", "https://example.com/g1.pdf", "key", "k1"),
+            "二年级", Map.of("url", "https://example.com/g2.pdf", "key", "k2"))));
+
+        String text = extract(service.render(new DocPdfService.DocPdfContext(
+            "确认书", null, null, schema, Map.of("studentName", "张三"), vars,
+            "兰州一中", "三年级", "2班", "0931-1", null, LocalDateTime.of(2026, 12, 9, 10, 0))));
+
+        assertThat(text).contains("—");
+    }
+
     private DocPdfService.DocPdfContext ctxWithName(String studentName) throws IOException {
         DocSchema schema = parser.parse(SCHEMA_JSON);
         parser.validate(schema);

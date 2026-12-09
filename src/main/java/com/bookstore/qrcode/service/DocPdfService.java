@@ -312,7 +312,7 @@ public class DocPdfService {
                 .append("<span class=\"value\">").append(esc(readonlyValue(ctx, regionVars, block))).append("</span></p>");
             case "link" -> body.append("<p>")
                 .append(labelSpan(block.label()))
-                .append("<span class=\"value\">").append(esc(linkValue(regionVars, block))).append("</span></p>");
+                .append("<span class=\"value\">").append(esc(linkValue(regionVars, block, ctx.grade()))).append("</span></p>");
             case "consent" -> body.append("<p class=\"consent\">✓ ").append(esc(block.text())).append("</p>");
             case "signature" -> appendSignature(body, ctx, block);
             case "date" -> body.append("<p>")
@@ -372,8 +372,15 @@ public class DocPdfService {
         return "—";
     }
 
-    private String linkValue(Map<String, Object> regionVars, Block block) {
+    private String linkValue(Map<String, Object> regionVars, Block block, String grade) {
         Object value = block.key() == null ? null : regionVars.get(block.key());
+        if (block.byGrade()) {
+            if (value instanceof Map<?, ?> map && map.get("grades") instanceof Map<?, ?> grades) {
+                value = grade == null ? null : grades.get(grade.trim());
+            } else {
+                value = null;
+            }
+        }
         if (value instanceof Map<?, ?> map) {
             value = map.get("url");
         }
