@@ -15,9 +15,6 @@ import java.util.List;
  */
 public interface RegionWelcomeConfigSchoolRepository extends JpaRepository<RegionWelcomeConfigSchool, Long> {
 
-    /** 某条配置下的全部学校行。 */
-    List<RegionWelcomeConfigSchool> findByConfigId(Long configId);
-
     /** 批量取多条配置的学校行（列表页一次装配）。 */
     List<RegionWelcomeConfigSchool> findByConfigIdIn(Collection<Long> configIds);
 

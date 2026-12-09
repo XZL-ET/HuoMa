@@ -212,26 +212,19 @@ class RegionWelcomeControllerRenderTest {
     }
 
     @Test
-    @DisplayName("更新时主数据缺失的学校回退到已有关联名，不阻断编辑")
-    void updateFallsBackToExistingLinkName() throws Exception {
-        when(service.schoolsOf(7L)).thenReturn(List.of(
-            com.bookstore.qrcode.entity.RegionWelcomeConfigSchool.builder()
-                .configId(7L).schoolId("SCH-A").schoolName("A校旧名").build()));
+    @DisplayName("更新提交已删除/不存在的学校 → error flash，不调用 update")
+    void updateUnknownSchoolGoesToFlashError() throws Exception {
+        // 该学校主数据已删除（findBySchoolIdAndDeletedFalse 返回空）→ 拒绝保存
         when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-A")).thenReturn(Optional.empty());
-        when(service.update(eq(7L), any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
 
         mockMvc.perform(multipart("/admin/region-welcome/7/update").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
                 .param("schoolId", "SCH-A").param("enabled", "on"))
             .andExpect(status().is3xxRedirection())
-            .andExpect(redirectedUrl("/admin/region-welcome"));
+            .andExpect(redirectedUrl("/admin/region-welcome"))
+            .andExpect(flash().attribute("error", containsString("学校")));
 
-        ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
-            ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
-        verify(service).update(eq(7L), cap.capture());
-        assertEquals(List.of(new RegionWelcomeConfigService.SchoolRef("SCH-A", "A校旧名")),
-            cap.getValue().schools());
+        verify(service, never()).update(eq(7L), any());
     }
 
     @Test

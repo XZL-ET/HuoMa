@@ -136,7 +136,7 @@ public class RegionWelcomeController {
             RegionWelcomeConfigService.SaveResult result = service.create(
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    resolveSchools(schoolIds, Map.of())));
+                    resolveSchools(schoolIds)));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -157,13 +157,10 @@ public class RegionWelcomeController {
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
                          RedirectAttributes redirect) {
         try {
-            Map<String, String> fallback = service.schoolsOf(id).stream()
-                .collect(Collectors.toMap(RegionWelcomeConfigSchool::getSchoolId,
-                    RegionWelcomeConfigSchool::getSchoolName));
             RegionWelcomeConfigService.SaveResult result = service.update(id,
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    resolveSchools(schoolIds, fallback)));
+                    resolveSchools(schoolIds)));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -174,13 +171,12 @@ public class RegionWelcomeController {
     /**
      * 将提交的 schoolId 列表反查为 {id, name}；空列表表示区县通用。
      *
-     * <p>校名优先取学校主数据（未删除）；主数据缺失时回退到该配置已有的关联名，
-     * 避免学校主数据被删后编辑其余字段被卡住。两处都没有才视为未知学校。</p>
+     * <p>校名一律取学校主数据里未删除的学校；主数据查不到（含已删除）即视为未知学校，
+     * 由调用处 try/catch 转为 error flash。</p>
      *
-     * @throws IllegalArgumentException 学校不存在（由调用处 try/catch 转为 error flash）
+     * @throws IllegalArgumentException 学校不存在或已删除
      */
-    private List<RegionWelcomeConfigService.SchoolRef> resolveSchools(
-            List<String> schoolIds, Map<String, String> fallback) {
+    private List<RegionWelcomeConfigService.SchoolRef> resolveSchools(List<String> schoolIds) {
         if (schoolIds == null || schoolIds.isEmpty()) {
             return List.of();
         }
@@ -193,9 +189,9 @@ public class RegionWelcomeController {
             String name = schoolRepo.findBySchoolIdAndDeletedFalse(sid)
                 .map(School::getSchoolName)
                 .filter(n -> n != null && !n.isBlank())
-                .orElseGet(() -> fallback.get(sid));
-            if (name == null || name.isBlank()) {
-                throw new IllegalArgumentException("学校不存在：" + sid);
+                .orElse(null);
+            if (name == null) {
+                throw new IllegalArgumentException("学校不存在或已删除：" + sid);
             }
             names.put(sid, name);
         }

@@ -204,11 +204,6 @@ public class RegionWelcomeConfigService {
             .orElseThrow(() -> new IllegalArgumentException("配置不存在"));
     }
 
-    /** 某条配置关联的学校行。 */
-    public List<RegionWelcomeConfigSchool> schoolsOf(Long configId) {
-        return linkRepository.findByConfigId(configId);
-    }
-
     /** 批量取多条配置的学校行，列表页一次装配。 */
     public List<RegionWelcomeConfigSchool> schoolsOf(Collection<Long> configIds) {
         return linkRepository.findByConfigIdIn(configIds);
