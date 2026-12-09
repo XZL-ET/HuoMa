@@ -168,7 +168,32 @@ class DocControllerWebTest {
             // 交由脚本做逐字段校验，禁用浏览器原生气泡
             .andExpect(content().string(org.hamcrest.Matchers.containsString("novalidate")))
             // 签名画板占位提示
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("请在此处手写签名")));
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("请在此处手写签名")))
+            // 手机卡片布局与自定义按钮/签字画板
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("org-panel")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("sign-wrap")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("submit-btn")));
+    }
+
+    @Test
+    @DisplayName("签名画布按设备像素比绘制并在重绘时保留笔迹")
+    void 签名画布高分屏与笔迹保留() throws Exception {
+        when(linkSigner.verify(1L, 2L, "good")).thenReturn(true);
+        when(qrCodeRepo.findById(1L)).thenReturn(Optional.of(qr()));
+        when(regionConfigService.findEnabled("兰州市", "城关区")).thenReturn(Optional.of(region()));
+        when(templateService.get(9L)).thenReturn(template());
+        when(submissionRepo.findByCustomerIdAndQrCodeIdAndVoidedFalseOrderBySubmittedAtAsc(2L, 1L))
+            .thenReturn(List.of());
+        when(schoolSelectionService.isCountyCode(org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        when(phoneService.findPhone("s1")).thenReturn(Optional.of("0931-1"));
+        when(schoolSelectionService.listGradesForSchool("s1")).thenReturn(List.of("一年级"));
+
+        mockMvc.perform(get("/doc/1").param("c", "2").param("sig", "good"))
+            .andExpect(status().isOk())
+            // 高分屏：按 devicePixelRatio 放大后端画布
+            .andExpect(content().string(containsString("devicePixelRatio")))
+            // 尺寸变化重绘时把原笔迹画回去，而不是清空
+            .andExpect(content().string(containsString("drawImage")));
     }
 
     @Test
@@ -249,7 +274,11 @@ class DocControllerWebTest {
             .andExpect(view().name("doc/signed"))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("张三")))
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("查看/下载确认单")));
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("查看/下载确认单")))
+            // 与填写页一致的手机卡片样式
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("org-panel")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("summary-row")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("action-primary")));
     }
 
     @Test
