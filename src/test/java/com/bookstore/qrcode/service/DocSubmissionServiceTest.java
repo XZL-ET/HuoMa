@@ -17,6 +17,7 @@ import com.bookstore.qrcode.repository.QrCodeRepository;
 import com.bookstore.qrcode.repository.SchoolRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -41,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -111,6 +113,7 @@ class DocSubmissionServiceTest {
     @Mock private StreamOperations<String, Object, Object> streamOps;
 
     private DocSubmissionService service;
+    private DocPdfGenerationService generationService;
     private DocLinkSigner signer;
     private QrCode qr;
     private DocTemplate template;
@@ -120,10 +123,13 @@ class DocSubmissionServiceTest {
     @BeforeEach
     void setUp() {
         signer = new DocLinkSigner("unit-test-secret");
+        generationService = new DocPdfGenerationService(repo, storage, pdf, new ObjectMapper());
         service = new DocSubmissionService(
             repo, qrCodeRepo, customerRepo, schoolRepo, groupRepo, regionService, templateRepo,
-            new DocSchemaParser(new ObjectMapper()), signer, storage, pdf, alertService,
+            new DocSchemaParser(new ObjectMapper()), signer, storage, generationService, alertService,
             schoolSelectionService, phoneService, redisTemplate, new ObjectMapper());
+        // 默认按同步模式（等同 DOC_PDF_ASYNC_ENABLED=false），逐用例按需打开异步
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "pdfAsyncEnabled", false);
 
         qr = QrCode.builder()
             .id(QR_ID).schoolId("SCH-000").schoolName("活码学校")
@@ -188,7 +194,42 @@ class DocSubmissionServiceTest {
         assertThat(saved.getSignatureKey()).isEqualTo("doc-signatures/sig.png");
         assertThat(saved.getPdfUrl()).isEqualTo("https://oss/doc.pdf");
         assertThat(saved.getPdfKey()).isEqualTo("doc-pdfs/doc.pdf");
-        verify(repo).save(saved);
+        verify(repo, atLeastOnce()).save(saved);
+    }
+
+    @Test
+    @DisplayName("异步模式提交只入队、不渲染 PDF")
+    void 异步模式提交只入队不渲染() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "pdfAsyncEnabled", true);
+
+        DocSubmissionService.DocSubmitResult result = service.submit(baseRequest("张三"));
+
+        assertThat(result.success()).isTrue();
+        ArgumentCaptor<DocSubmission> captor = ArgumentCaptor.forClass(DocSubmission.class);
+        verify(repo).saveAndFlush(captor.capture());
+        DocSubmission saved = captor.getValue();
+        assertThat(saved.getSignatureUrl()).isEqualTo("https://oss/sig.png");
+        assertThat(saved.getSignatureKey()).isEqualTo("doc-signatures/sig.png");
+        assertThat(saved.getPdfKey()).isNull();
+        verify(streamOps).add(eq(RedisConfig.DOCPDF_STREAM_KEY),
+            eq(Map.of("submission_id", "100")));
+        verify(pdf, never()).render(any());
+    }
+
+    @Test
+    @DisplayName("入队失败时回退同步生成，提交仍成功")
+    void 入队失败回退同步生成() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "pdfAsyncEnabled", true);
+        when(streamOps.add(eq(RedisConfig.DOCPDF_STREAM_KEY), anyMap()))
+            .thenThrow(new RuntimeException("redis down"));
+
+        DocSubmissionService.DocSubmitResult result = service.submit(baseRequest("张三"));
+
+        assertThat(result.success()).isTrue();
+        ArgumentCaptor<DocSubmission> captor = ArgumentCaptor.forClass(DocSubmission.class);
+        verify(repo).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getPdfKey()).isEqualTo("doc-pdfs/doc.pdf");
+        verify(pdf).render(any());
     }
 
     @Test

@@ -54,6 +54,15 @@ public class RedisConfig {
     /** Transfer Stream 最大长度（高吞吐场景扩容），防止高峰期 trim 丢继承事件；可通过 app.redis-stream.transfer-maxlen 配置 */
     public static long TRANSFER_STREAM_MAXLEN = 100000;
 
+    // ==================== 文书 PDF 生成 Stream 相关常量 ====================
+
+    /** Redis Stream Key：文书 PDF 异步生成任务，DocPdfWorker 从此消费 */
+    public static final String DOCPDF_STREAM_KEY = "doc:pdf:stream";
+    /** Consumer Group 名称：文书 PDF 生成消费组 */
+    public static final String DOCPDF_CONSUMER_GROUP = "doc-pdf-worker-group";
+    /** 文书 PDF 任务流最大长度，缓冲提交高峰；可通过 app.redis-stream.docpdf-maxlen 配置 */
+    public static long DOCPDF_STREAM_MAXLEN = 50000;
+
     @Value("${app.redis-stream.callback-maxlen:10000}")
     public void setStreamMaxlen(long val) { RedisConfig.STREAM_MAXLEN = val; }
 
@@ -65,6 +74,9 @@ public class RedisConfig {
 
     @Value("${app.redis-stream.transfer-maxlen:100000}")
     public void setTransferStreamMaxlen(long val) { RedisConfig.TRANSFER_STREAM_MAXLEN = val; }
+
+    @Value("${app.redis-stream.docpdf-maxlen:50000}")
+    public void setDocpdfStreamMaxlen(long val) { RedisConfig.DOCPDF_STREAM_MAXLEN = val; }
 
     // ==================== 死信队列 (DLQ) Stream 相关常量 ====================
 

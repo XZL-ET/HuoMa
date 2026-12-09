@@ -57,11 +57,18 @@ app:
       threads: 0                  # 阻止 OutboundMsgWorker 启动
     transfer:
       threads: 0                  # 阻止 TransferWorker 启动
+    docpdf:
+      threads: 0                  # 阻止 DocPdfWorker 启动
   redis-stream:
     callback-maxlen: 10000
     tag-maxlen: 10000
     datafill-maxlen: 10000
+    docpdf-maxlen: 10000
     dlq-maxlen: 10000
+  doc:
+    # 测试走同步生成路径：提交后立即断言 pdfKey，避免依赖异步 Worker
+    pdf-async:
+      enabled: false
   wecom:
     root-department-id: 1
     connect-timeout: 3

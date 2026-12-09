@@ -45,6 +45,10 @@ public interface DocSubmissionRepository extends JpaRepository<DocSubmission, Lo
     /** 按去重键查找提交。 */
     Optional<DocSubmission> findByDedupKey(String dedupKey);
 
+    /** 超过宽限期仍无成稿的有效提交（异步生成兜底补偿用），一次取最旧的 50 条。 */
+    List<DocSubmission> findTop50ByPdfKeyIsNullAndVoidedFalseAndSubmittedAtBeforeOrderBySubmittedAtAsc(
+        LocalDateTime cutoff);
+
     // ==================== 统计与明细 ====================
 
     /**

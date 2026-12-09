@@ -85,6 +85,8 @@ app:
       delay-ms: ${TAG_DELAY_MS:50}
     datafill:
       threads: ${DATAFILL_THREADS:4}
+    docpdf:
+      threads: ${DOCPDF_THREADS:2}
   redis-stream:
     callback-maxlen: ${CALLBACK_STREAM_MAXLEN:50000}
     # 打标失败重试依赖「消息仍在 Stream 里」，缓冲须覆盖企微故障恢复时长。
@@ -92,6 +94,7 @@ app:
     # （Redis 用量 115MB/2GiB，且 stream 无 TTL 不参与 volatile-lru 淘汰）。
     tag-maxlen: ${TAG_STREAM_MAXLEN:200000}
     datafill-maxlen: ${DATAFILL_STREAM_MAXLEN:50000}
+    docpdf-maxlen: ${DOCPDF_STREAM_MAXLEN:50000}
     dlq-maxlen: ${DLQ_STREAM_MAXLEN:10000}
     # Stream 消费巡检的 PEL 未 ACK 告警阈值。带 _retry_at 的退避消息到期前故意不 ACK，
     # callback 流按 50 条/批 × 4 线程算，一次全网退避就能顶到 200 —— 偏低会偏噪，按实测上调
@@ -107,6 +110,9 @@ app:
   doc:
     # 家长文书链接 HMAC 签名密钥；未配置时 DocLinkSigner 回退为随机密钥（重启失效且多节点不一致）
     link-secret: ${DOC_LINK_SECRET:}
+    # 文书成稿 PDF 异步生成开关。关闭后提交链路同步渲染（旧行为），用于故障时紧急回退
+    pdf-async:
+      enabled: ${DOC_PDF_ASYNC_ENABLED:true}
   base-url: ${APP_BASE_URL:https://huoma.gsxhsd.com}
   school-entry-url: ${SCHOOL_ENTRY_URL:}
   school-rate-limit:

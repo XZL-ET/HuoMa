@@ -19,17 +19,16 @@ import com.bookstore.qrcode.repository.DocTemplateRepository;
 import com.bookstore.qrcode.repository.QrCodeGroupRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
 import com.bookstore.qrcode.repository.SchoolRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -93,12 +92,16 @@ public class DocSubmissionService {
     private final DocSchemaParser schemaParser;
     private final DocLinkSigner linkSigner;
     private final DocDocumentStorageService storageService;
-    private final DocPdfService pdfService;
+    private final DocPdfGenerationService pdfGenerationService;
     private final AlertService alertService;
     private final SchoolSelectionService schoolSelectionService;
     private final SchoolSupervisionPhoneService phoneService;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+
+    /** 是否把 PDF 生成入队异步执行；关闭时整条链路同步生成，作为故障回退开关。 */
+    @Value("${app.doc.pdf-async.enabled:true}")
+    private boolean pdfAsyncEnabled;
 
     /** 解析后的学校维度；{@code includeSchoolName} 表示打标事件是否携带 school_name（仅县区/联盟）。 */
     private record SchoolResolution(String schoolId, String schoolName, String error,
@@ -255,34 +258,29 @@ public class DocSubmissionService {
             return fail(ERROR_ARCHIVE);
         }
 
-        // 8. 签字图 → PDF → 回填
+        // 8. 签字图先同步存 OSS：格式/存储问题仍在提交当下暴露，异步 worker 也能据此重建 PDF
         List<String> storedKeys = new ArrayList<>();
         try {
-            FileStorageService.StoredFile signatureFile = null;
             if (signaturePng != null) {
-                signatureFile = storageService.storeSignature(signaturePng);
+                FileStorageService.StoredFile signatureFile = storageService.storeSignature(signaturePng);
                 storedKeys.add(signatureFile.key());
-            }
-            byte[] pdfBytes = pdfService.render(new DocPdfService.DocPdfContext(
-                template.getTitle(), template.getSubtitle(), template.getFooterText(), schema,
-                archivedFieldData, regionVarsMap(regionVarsSnapshot), school.schoolName(),
-                grade, className, schoolPhone, signaturePng, LocalDateTime.now()));
-            FileStorageService.StoredFile pdfFile = storageService.storePdf(pdfBytes);
-            storedKeys.add(pdfFile.key());
-
-            if (signatureFile != null) {
                 placeholder.setSignatureUrl(signatureFile.url());
                 placeholder.setSignatureKey(signatureFile.key());
+                placeholder = submissionRepo.save(placeholder);
             }
-            placeholder.setPdfUrl(pdfFile.url());
-            placeholder.setPdfKey(pdfFile.key());
-            placeholder = submissionRepo.save(placeholder);
         } catch (RuntimeException e) {
-            log.error("文书存档失败: qr={}, submission={}", qr.getId(), placeholder.getId(), e);
+            log.error("文书签字图存档失败: qr={}, submission={}", qr.getId(), placeholder.getId(), e);
             cleanupFiles(storedKeys);
             deletePlaceholder(placeholder);
             sendArchiveAlert(qr.getId(), e.getMessage());
             return fail(ERROR_ARCHIVE);
+        }
+
+        // 9. PDF：默认入队异步生成；入队失败或显式关闭异步时回退同步生成（行为同旧版）
+        if (!pdfAsyncEnabled || !enqueuePdf(placeholder)) {
+            if (!generateInline(placeholder, signaturePng, storedKeys)) {
+                return fail(ERROR_ARCHIVE);
+            }
         }
 
         // 10. 成功：县区码转接 + 打标事件（均尽力而为，不影响提交结果）
@@ -573,16 +571,36 @@ public class DocSubmissionService {
         return false;
     }
 
-    /** 把 region_vars_snapshot 解析回 Map 供 PDF 渲染使用；解析失败降级为空。 */
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> regionVarsMap(String regionVarsSnapshot) {
-        if (regionVarsSnapshot == null) {
-            return Map.of();
-        }
+    // ==================== PDF 异步与回退 ====================
+
+    /**
+     * 把 PDF 生成任务投递到 Redis Stream。
+     *
+     * <p>返回 {@code false} 表示投递失败，调用方应回退为同步生成 ——
+     * 绝不把「已提交但没有 PDF 任务」的行留在库里。</p>
+     */
+    private boolean enqueuePdf(DocSubmission submission) {
         try {
-            return objectMapper.readValue(regionVarsSnapshot, Map.class);
-        } catch (JsonProcessingException e) {
-            return Map.of();
+            redisTemplate.opsForStream().add(RedisConfig.DOCPDF_STREAM_KEY,
+                Map.of("submission_id", String.valueOf(submission.getId())));
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("文书 PDF 入队失败，回退同步生成: submission={}", submission.getId(), e);
+            return false;
+        }
+    }
+
+    /** 同步生成 PDF；失败时沿用旧语义：清理占位与已存文件并告警，返回 false。 */
+    private boolean generateInline(DocSubmission submission, byte[] signaturePng, List<String> storedKeys) {
+        try {
+            pdfGenerationService.generateAndStore(submission, signaturePng);
+            return true;
+        } catch (RuntimeException e) {
+            log.error("文书存档失败: qr={}, submission={}", submission.getQrCodeId(), submission.getId(), e);
+            cleanupFiles(storedKeys);
+            deletePlaceholder(submission);
+            sendArchiveAlert(submission.getQrCodeId(), e.getMessage());
+            return false;
         }
     }
 

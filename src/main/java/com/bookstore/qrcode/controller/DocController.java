@@ -254,6 +254,7 @@ public class DocController {
         model.addAttribute("submittedAtText", submission.getSubmittedAt() == null
             ? "" : SIGNED_AT_FORMAT.format(submission.getSubmittedAt()));
         model.addAttribute("fileUrl", "/doc/signed/" + token + "/file");
+        model.addAttribute("pdfReady", !isBlank(submission.getPdfKey()));
 
         if (!voided && submission.getCustomerId() != null && submission.getQrCodeId() != null) {
             String sig = linkSigner.sign(submission.getQrCodeId(), submission.getCustomerId());

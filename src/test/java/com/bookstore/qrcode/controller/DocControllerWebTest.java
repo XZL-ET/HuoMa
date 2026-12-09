@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -272,6 +273,7 @@ class DocControllerWebTest {
         mockMvc.perform(get("/doc/signed/tok"))
             .andExpect(status().isOk())
             .andExpect(view().name("doc/signed"))
+            .andExpect(model().attribute("pdfReady", true))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("张三")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("查看/下载确认单")))
@@ -294,6 +296,21 @@ class DocControllerWebTest {
             .andExpect(model().attribute("parentName", "王五"))
             .andExpect(content().string(containsString("家长姓名")))
             .andExpect(content().string(containsString("王五")));
+    }
+
+    @Test
+    @DisplayName("成稿页 PDF 未就绪时显示生成中状态")
+    void 成稿页PDF未就绪时显示生成中() throws Exception {
+        DocSubmission submission = submission(11L, "张三", "tok");
+        submission.setPdfKey(null);
+        when(submissionRepo.findByViewToken("tok")).thenReturn(Optional.of(submission));
+
+        mockMvc.perform(get("/doc/signed/tok"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("doc/signed"))
+            .andExpect(model().attribute("pdfReady", false))
+            .andExpect(content().string(containsString("存档文件生成中")))
+            .andExpect(content().string(not(containsString("查看/下载确认单"))));
     }
 
     @Test
