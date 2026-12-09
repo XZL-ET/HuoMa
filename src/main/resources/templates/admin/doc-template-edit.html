@@ -62,9 +62,10 @@
         <!-- 分节构建器 -->
         <div class="d-flex justify-content-between align-items-center mb-2">
             <div>
-                <h6 class="mb-0">🧩 模板内容（分节 · 块）</h6>
+                <h6 class="mb-0">🧩 模板内容（按分节组织）</h6>
                 <div class="form-text mb-0">
-                    必须有一个学生姓名字段（字段名 <code>studentName</code>，输入类型=文本）；最多一个签字块。
+                    点「+ 添加内容」会列出每种内容的作用说明；必须有一个「家长填写项」，字段名填 <code>studentName</code>、
+                    输入类型选「单行文本」（用于识别学生和去重）；手写签字最多一个。
                 </div>
             </div>
             <button type="button" class="btn btn-outline-primary btn-sm" onclick="addSection()">+ 添加分节</button>
@@ -100,6 +101,22 @@
     </form>
 </div>
 
+<!-- 添加块选择器 -->
+<div class="modal fade" id="blockPickerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">添加什么内容？</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-2">每类内容的作用见下方说明，点击即可添加；添加后可在块内修改文案。</p>
+                <div class="list-group" id="blockPickerList"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script th:inline="javascript">
     var _schemaJson = /*[[${schemaJson ?: ''}]]*/ '';
 </script>
@@ -108,23 +125,55 @@
     'use strict';
 
     var BLOCK_TYPES = [
-        { value: 'field', label: '字段' },
-        { value: 'paragraph', label: '固定段落' },
-        { value: 'regionText', label: '地区文本（后台填）' },
-        { value: 'readonly', label: '只读信息' },
-        { value: 'link', label: '文件链接' },
-        { value: 'consent', label: '同意勾选' },
-        { value: 'signature', label: '签字' },
-        { value: 'date', label: '日期' }
+        { value: 'field', icon: '✏️', label: '家长填写项',
+          desc: '学校、年级、班级、姓名、电话等，由家长自己填写或选择' },
+        { value: 'paragraph', icon: '📄', label: '固定文字（每地区相同）',
+          desc: '所有家长看到的说明文字都一样，例如声明段落' },
+        { value: 'regionText', icon: '🏛', label: '地区政策文本（每地区不同）',
+          desc: '后台按市/区县填写正文（如政策说明），家长只读' },
+        { value: 'readonly', icon: '☎️', label: '监督电话（自动带出）',
+          desc: '自动显示学校或教育局监督电话，家长不用填' },
+        { value: 'link', icon: '📎', label: '地区文件链接（如目录 PDF）',
+          desc: '家长点击可查看该地区上传的文件' },
+        { value: 'consent', icon: '✅', label: '同意条款',
+          desc: '家长必须勾选「同意」才能提交' },
+        { value: 'signature', icon: '🖋', label: '手写签字',
+          desc: '家长在手机上手写签名，一个模板只能有一个' },
+        { value: 'date', icon: '📅', label: '签字日期',
+          desc: '自动带出提交日期，或让家长自己选' }
     ];
     var INPUT_OPTIONS = [
-        { value: 'standard', label: '标准（学校/年级/班级）' },
-        { value: 'text', label: '文本' },
+        { value: 'standard', label: '标准字段（学校/年级/班级）' },
+        { value: 'text', label: '单行文本' },
         { value: 'phone', label: '电话' },
         { value: 'select', label: '单选' },
         { value: 'multiselect', label: '多选' },
         { value: 'date', label: '日期' }
     ];
+
+    function typeMeta(value) {
+        return BLOCK_TYPES.filter(function (t) { return t.value === value; })[0]
+            || { icon: '❓', label: value, desc: '' };
+    }
+
+    function inputMeta(value) {
+        switch (value) {
+            case 'standard':
+                return { desc: '直接连接火马系统的学校/年级/班级：学校由活码确定，年级下拉，班级手填；统计与标签依赖它。' };
+            case 'text':
+                return { desc: '普通输入框，只校验必填和长度。' };
+            case 'phone':
+                return { desc: '手机号：11 位、1 开头。' };
+            case 'select':
+                return { desc: '下拉单选，只能选下方配置的选项。' };
+            case 'multiselect':
+                return { desc: '复选框多选，可勾多个。' };
+            case 'date':
+                return { desc: '日期选择器。' };
+            default:
+                return { desc: '' };
+        }
+    }
     var SOURCE_OPTIONS = [
         { value: 'school_supervision_phone', label: '学校监督电话' },
         { value: 'bureau_supervision_phone', label: '教育局监督电话' }
@@ -139,17 +188,48 @@
 
     var sections = [];
 
+    var blockPickerEl = document.getElementById('blockPickerModal');
+    var blockPickerList = document.getElementById('blockPickerList');
+    var pendingSection = null;
+
+    function openBlockPicker(section) {
+        pendingSection = section;
+        blockPickerList.innerHTML = '';
+        BLOCK_TYPES.forEach(function (t) {
+            var item = button('list-group-item list-group-item-action text-start py-2', null, function () {
+                if (pendingSection) {
+                    pendingSection.blocks.push(defaultBlock(t.value));
+                }
+                hideBlockPicker();
+                renderAll();
+            });
+            item.appendChild(make('div', 'fw-semibold', t.icon + ' ' + t.label));
+            item.appendChild(make('div', 'small text-muted', t.desc));
+            blockPickerList.appendChild(item);
+        });
+        if (window.bootstrap && bootstrap.Modal && blockPickerEl) {
+            bootstrap.Modal.getOrCreateInstance(blockPickerEl).show();
+        }
+    }
+
+    function hideBlockPicker() {
+        if (window.bootstrap && bootstrap.Modal && blockPickerEl) {
+            bootstrap.Modal.getOrCreateInstance(blockPickerEl).hide();
+        }
+        pendingSection = null;
+    }
+
     // ── 数据构造 ──
     function defaultBlock(type) {
         switch (type) {
             case 'field': return { type: 'field', name: '', label: '', input: 'text', required: false, maxLength: 200, options: [], placeholder: '', tag: null };
             case 'paragraph': return { type: 'paragraph', text: '' };
             case 'regionText': return { type: 'regionText', key: '', label: '' };
-            case 'readonly': return { type: 'readonly', label: '', source: 'school_supervision_phone' };
+            case 'readonly': return { type: 'readonly', label: '学校监督电话', source: 'school_supervision_phone' };
             case 'link': return { type: 'link', key: '', label: '' };
-            case 'consent': return { type: 'consent', text: '', required: false };
-            case 'signature': return { type: 'signature', label: '', required: false };
-            case 'date': return { type: 'date', label: '', mode: 'auto', required: false };
+            case 'consent': return { type: 'consent', text: '我已阅读并同意上述内容', required: true };
+            case 'signature': return { type: 'signature', label: '家长确认签字', required: true };
+            case 'date': return { type: 'date', label: '签字日期', mode: 'auto', required: false };
             default: return { type: 'field' };
         }
     }
@@ -340,12 +420,15 @@
     // ── 块渲染 ──
     function renderProps(props, block) {
         if (block.type === 'field') {
-            var name = addText(props, 'col-md-2', '字段名', block.name, { placeholder: '如 studentName' });
+            var name = addText(props, 'col-md-2', '字段名（英文）', block.name, { placeholder: '如 studentName' });
             var label = addText(props, 'col-md-2', '标签', block.label, { placeholder: '如 学生姓名' });
-            var inputSel = addSelect(props, 'col-md-2', '输入类型', INPUT_OPTIONS, block.input);
+            var inputSel = addSelect(props, 'col-md-3', '输入类型', INPUT_OPTIONS, block.input);
             var req = addCheck(props, 'col-md-1', '必填', block.required);
             var ph = addText(props, 'col-md-2', '占位提示', block.placeholder);
             var maxLen = addText(props, 'col-md-1', '最大长度', block.maxLength, { type: 'number', min: 1, max: 500 });
+
+            var inputHint = make('div', 'col-12 form-text mt-1', inputMeta(block.input).desc);
+            props.appendChild(inputHint);
 
             var optionsRow = make('div', 'col-12 mt-1');
             optionsRow.appendChild(make('label', 'form-label small mb-0', '选项（逗号或换行分隔）'));
@@ -362,7 +445,7 @@
             tagCb.type = 'checkbox';
             var tagId = 'tag-' + Math.random().toString(36).slice(2);
             tagCb.id = tagId;
-            var tagLab = make('label', 'form-check-label small', '回写企微标签');
+            var tagLab = make('label', 'form-check-label small', '写回企微标签（勾选后自动给家长打标签）');
             tagLab.setAttribute('for', tagId);
             checkWrap.appendChild(tagCb);
             checkWrap.appendChild(tagLab);
@@ -408,6 +491,7 @@
             label.addEventListener('input', function () { block.label = this.value.trim(); });
             inputSel.addEventListener('change', function () {
                 block.input = this.value;
+                inputHint.textContent = inputMeta(this.value).desc;
                 maybeDefaultTag(block, tagCb, groupInput, groupRow);
                 optionsRow.style.display = (block.input === 'select' || block.input === 'multiselect') ? '' : 'none';
             });
@@ -432,6 +516,9 @@
             var lab = addText(props, 'col-md-3', '标签', block.label);
             key.addEventListener('input', function () { block.key = this.value.trim(); });
             lab.addEventListener('input', function () { block.label = this.value.trim(); });
+            props.appendChild(make('div', 'col-12 form-text mt-1', block.type === 'regionText'
+                ? '在「地区配置」里按这个 key 填写每个地区的正文（每个地区可不同），例如 policy_text。'
+                : '保存后在「地区配置」列表行上传文件（如目录 PDF），家长点击即可查看，例如 directory_pdf。'));
             return;
         }
 
@@ -440,6 +527,8 @@
             var src = addSelect(props, 'col-md-3', '取值来源', SOURCE_OPTIONS, block.source);
             rlab.addEventListener('input', function () { block.label = this.value.trim(); });
             src.addEventListener('change', function () { block.source = this.value; });
+            props.appendChild(make('div', 'col-12 form-text mt-1',
+                '电话在「地区配置」维护：学校电话逐校填，教育局电话按地区填；未填时 PDF 显示「—」。'));
             return;
         }
 
@@ -479,9 +568,9 @@
         var header = make('div', 'd-flex justify-content-between align-items-center mb-2');
         var left = make('div', 'd-flex align-items-center gap-2');
         var typeSel = make('select', 'form-select form-select-sm');
-        typeSel.style.maxWidth = '230px';
+        typeSel.style.maxWidth = '300px';
         BLOCK_TYPES.forEach(function (t) {
-            var opt = make('option', null, t.label);
+            var opt = make('option', null, t.icon + ' ' + t.label);
             opt.value = t.value;
             typeSel.appendChild(opt);
         });
@@ -495,7 +584,7 @@
             renderAll();
         });
         left.appendChild(typeSel);
-        left.appendChild(make('span', 'text-muted small', '块 ' + (bi + 1)));
+        left.appendChild(make('span', 'text-muted small', '内容 ' + (bi + 1)));
         header.appendChild(left);
 
         var right = make('div', 'btn-group btn-group-sm');
@@ -511,6 +600,7 @@
         }));
         header.appendChild(right);
         card.appendChild(header);
+        card.appendChild(make('div', 'form-text mb-2', typeMeta(block.type).desc));
 
         var props = make('div', 'row g-2');
         renderProps(props, block);
@@ -562,13 +652,16 @@
 
             var body = make('div', 'card-body');
             var blocksWrap = make('div');
+            if (section.blocks.length === 0) {
+                blocksWrap.appendChild(make('div', 'text-muted small mb-2',
+                    '本节还没有内容，点击下方「+ 添加内容」选择要添加的类型。'));
+            }
             section.blocks.forEach(function (block, bi) {
                 renderBlock(section, block, bi, blocksWrap);
             });
             body.appendChild(blocksWrap);
-            body.appendChild(button('btn btn-outline-primary btn-sm', '+ 添加块', function () {
-                section.blocks.push(defaultBlock('field'));
-                renderAll();
+            body.appendChild(button('btn btn-outline-primary btn-sm', '+ 添加内容', function () {
+                openBlockPicker(section);
             }));
             card.appendChild(body);
             sectionList.appendChild(card);
@@ -599,7 +692,7 @@
                 if (b.type === 'field' && tagEnabled(b)) {
                     var g = currentGroup(b);
                     if (!g) {
-                        alert('字段「' + (b.label || b.name || ('第 ' + (bi + 1) + ' 块')) +
+                        alert('字段「' + (b.label || b.name || ('第 ' + (bi + 1) + ' 个内容')) +
                             '」启用了标签回写，请填写标签组名');
                         return false;
                     }

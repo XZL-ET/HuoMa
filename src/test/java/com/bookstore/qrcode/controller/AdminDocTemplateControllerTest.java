@@ -77,9 +77,12 @@ class AdminDocTemplateControllerTest {
             .andExpect(model().attribute("schemaJson", SCHEMA))
             .andExpect(model().attributeExists("templatesJson"))
             .andExpect(model().attribute("tagGroups", List.of("年级", "班级")))
-            // 模板可被 Thymeleaf 渲染（构建器脚本与标签候选就位）
+            // 模板可被 Thymeleaf 渲染（构建器脚本、说明卡片与标签候选就位）
             .andExpect(content().string(containsString("高级 JSON")))
-            .andExpect(content().string(containsString("wecomTagGroups")));
+            .andExpect(content().string(containsString("wecomTagGroups")))
+            .andExpect(content().string(containsString("添加什么内容")))
+            .andExpect(content().string(containsString("家长填写项")))
+            .andExpect(content().string(containsString("标准字段（学校/年级/班级）")));
     }
 
     @Test
