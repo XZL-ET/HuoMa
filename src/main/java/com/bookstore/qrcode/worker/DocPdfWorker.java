@@ -16,7 +16,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
-import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -190,11 +189,8 @@ public class DocPdfWorker {
 
     private void createGroupIfMissing() {
         try {
-            RecordId initId = redisTemplate.opsForStream()
-                .add(RedisConfig.DOCPDF_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(RedisConfig.DOCPDF_STREAM_KEY,
-                ReadOffset.from("0-0"), RedisConfig.DOCPDF_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(RedisConfig.DOCPDF_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(redisTemplate.opsForStream(),
+                RedisConfig.DOCPDF_STREAM_KEY, RedisConfig.DOCPDF_CONSUMER_GROUP);
         } catch (Exception e) {
             log.warn("DocPdfWorker Stream/ConsumerGroup 创建异常: {}", e.getMessage());
         }

@@ -2,6 +2,7 @@ package com.bookstore.qrcode.config;
 
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
@@ -11,14 +12,11 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
-import org.springframework.data.redis.connection.stream.ReadOffset;
-import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 import java.time.Duration;
-import java.util.Map;
 
 /**
  * Redis 配置类。
@@ -275,16 +273,10 @@ public class RedisConfig {
     @Bean
     public String callbackConsumerGroup(@Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            // 先 XADD 占位消息确保 Stream 存在（XADD 自动创建 Stream），
-            // 否则 Redis < 7.0 时 XGROUP CREATE 对不存在的 key 返回 ERR
-            // 使用 XDEL 精确删除占位消息，避免 trim(0) 误删已存在的合法消息
-            RecordId initId = redisTemplate.opsForStream()
-                .add(CALLBACK_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(CALLBACK_STREAM_KEY,
-                ReadOffset.from("0-0"), CALLBACK_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(CALLBACK_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), CALLBACK_STREAM_KEY, CALLBACK_CONSUMER_GROUP);
         } catch (Exception e) {
-            // 消费组已存在时抛出 RedisCommandExecutionException，属于正常情况，忽略即可
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
         }
         return CALLBACK_CONSUMER_GROUP;
     }
@@ -303,16 +295,10 @@ public class RedisConfig {
     @Bean
     public String tagConsumerGroup(@Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            // 先 XADD 一条占位消息确保 Stream 存在（XADD 会自动创建不存在的 Stream），
-            // 否则后续 XGROUP CREATE 会因 Stream 不存在而报 NOGROUP 错误。
-            // 使用 XDEL 精确删除占位消息，避免 trim(0) 误删已存在的合法消息。
-            RecordId initId = redisTemplate.opsForStream()
-                .add(TAG_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(TAG_STREAM_KEY,
-                ReadOffset.from("0-0"), TAG_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(TAG_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), TAG_STREAM_KEY, TAG_CONSUMER_GROUP);
         } catch (Exception e) {
-            // 消费组已存在时属于正常情况（非首次启动），忽略即可
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
         }
         return TAG_CONSUMER_GROUP;
     }
@@ -323,13 +309,10 @@ public class RedisConfig {
     @Bean
     public String datafillConsumerGroup(@Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            RecordId initId = redisTemplate.opsForStream()
-                .add(DATAFILL_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(DATAFILL_STREAM_KEY,
-                ReadOffset.from("0-0"), DATAFILL_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(DATAFILL_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), DATAFILL_STREAM_KEY, DATAFILL_CONSUMER_GROUP);
         } catch (Exception e) {
-            // 消费组已存在，忽略
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
         }
         return DATAFILL_CONSUMER_GROUP;
     }
@@ -349,13 +332,10 @@ public class RedisConfig {
     public String outboundConsumerGroup(
             @Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            RecordId initId = redisTemplate.opsForStream()
-                .add(OUTBOUND_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(OUTBOUND_STREAM_KEY,
-                ReadOffset.from("0-0"), OUTBOUND_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(OUTBOUND_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), OUTBOUND_STREAM_KEY, OUTBOUND_CONSUMER_GROUP);
         } catch (Exception e) {
-            // 消费组已存在，忽略
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
         }
         return OUTBOUND_CONSUMER_GROUP;
     }
@@ -375,12 +355,11 @@ public class RedisConfig {
     public String transferConsumerGroup(
             @Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            RecordId initId = redisTemplate.opsForStream()
-                .add(TRANSFER_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(TRANSFER_STREAM_KEY,
-                ReadOffset.from("0-0"), TRANSFER_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(TRANSFER_STREAM_KEY, initId);
-        } catch (Exception e) { /* exists */ }
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), TRANSFER_STREAM_KEY, TRANSFER_CONSUMER_GROUP);
+        } catch (Exception e) {
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
+        }
         return TRANSFER_CONSUMER_GROUP;
     }
 
@@ -396,13 +375,10 @@ public class RedisConfig {
     public String docpdfConsumerGroup(
             @Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
         try {
-            RecordId initId = redisTemplate.opsForStream()
-                .add(DOCPDF_STREAM_KEY, Map.of("_init", "1"));
-            redisTemplate.opsForStream().createGroup(DOCPDF_STREAM_KEY,
-                ReadOffset.from("0-0"), DOCPDF_CONSUMER_GROUP);
-            redisTemplate.opsForStream().delete(DOCPDF_STREAM_KEY, initId);
+            RedisStreamErrors.createGroupIfMissing(
+                redisTemplate.opsForStream(), DOCPDF_STREAM_KEY, DOCPDF_CONSUMER_GROUP);
         } catch (Exception e) {
-            // 消费组已存在，忽略
+            // 消费组已存在（BUSYGROUP 已在上游视为成功），忽略
         }
         return DOCPDF_CONSUMER_GROUP;
     }

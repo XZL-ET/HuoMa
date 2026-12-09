@@ -239,13 +239,10 @@ public class TagWorker {
             } catch (Exception e) {
                 if (RedisStreamErrors.isNoGroup(e)) {
                     try {
-                        RecordId initId = redisTemplate.opsForStream()
-                            .add(RedisConfig.TAG_STREAM_KEY, Map.of("_init", "1"));
-                        redisTemplate.opsForStream().createGroup(RedisConfig.TAG_STREAM_KEY,
-                            ReadOffset.from("0-0"), RedisConfig.TAG_CONSUMER_GROUP);
-                        redisTemplate.opsForStream().delete(RedisConfig.TAG_STREAM_KEY, initId);
+                        RedisStreamErrors.createGroupIfMissing(
+                            redisTemplate.opsForStream(), RedisConfig.TAG_STREAM_KEY, RedisConfig.TAG_CONSUMER_GROUP);
                     } catch (Exception e2) {
-                        log.warn("TagWorker Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
+                        log.warn("Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
                     }
                     continue;
                 }

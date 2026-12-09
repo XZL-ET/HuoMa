@@ -154,12 +154,11 @@ public class TransferWorker {
             catch (Exception e) {
                 if (RedisStreamErrors.isNoGroup(e)) {
                     try {
-                        RecordId initId = redisTemplate.opsForStream()
-                            .add(RedisConfig.TRANSFER_STREAM_KEY, Map.of("_init", "1"));
-                        redisTemplate.opsForStream().createGroup(RedisConfig.TRANSFER_STREAM_KEY,
-                            ReadOffset.from("0-0"), RedisConfig.TRANSFER_CONSUMER_GROUP);
-                        redisTemplate.opsForStream().delete(RedisConfig.TRANSFER_STREAM_KEY, initId);
-                    } catch (Exception e2) {}
+                        RedisStreamErrors.createGroupIfMissing(
+                            redisTemplate.opsForStream(), RedisConfig.TRANSFER_STREAM_KEY, RedisConfig.TRANSFER_CONSUMER_GROUP);
+                    } catch (Exception e2) {
+                        log.warn("Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
+                    }
                     continue;
                 }
                 log.error("TransferWorker-{} error, retry 5s", threadId, e);

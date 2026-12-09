@@ -187,12 +187,11 @@ public class OutboundMsgWorker {
             catch (Exception e) {
                 if (RedisStreamErrors.isNoGroup(e)) {
                     try {
-                        RecordId initId = redisTemplate.opsForStream()
-                            .add(RedisConfig.OUTBOUND_STREAM_KEY, Map.of("_init", "1"));
-                        redisTemplate.opsForStream().createGroup(RedisConfig.OUTBOUND_STREAM_KEY,
-                            ReadOffset.from("0-0"), RedisConfig.OUTBOUND_CONSUMER_GROUP);
-                        redisTemplate.opsForStream().delete(RedisConfig.OUTBOUND_STREAM_KEY, initId);
-                    } catch (Exception e2) {}
+                        RedisStreamErrors.createGroupIfMissing(
+                            redisTemplate.opsForStream(), RedisConfig.OUTBOUND_STREAM_KEY, RedisConfig.OUTBOUND_CONSUMER_GROUP);
+                    } catch (Exception e2) {
+                        log.warn("Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
+                    }
                     continue;
                 }
                 log.error("OutboundWorker-{} error, retry 5s", threadId, e);

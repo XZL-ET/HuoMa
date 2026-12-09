@@ -266,16 +266,10 @@ public class CallbackWorker {
                 // NOGROUP: 消费者组被删除后自动重建（与 TagWorker/DataFillWorker 一致的自愈逻辑）
                 if (RedisStreamErrors.isNoGroup(e)) {
                     try {
-                        // 占位消息确保 Stream 存在（Redis < 7.0 要求），
-                        // 用 XDEL 精确删除占位消息，避免 trim(0) 误删未消费的合法消息
-                        RecordId initId = redisTemplate.opsForStream()
-                            .add(RedisConfig.CALLBACK_STREAM_KEY, Map.of("_init", "1"));
-                        redisTemplate.opsForStream().createGroup(
-                            RedisConfig.CALLBACK_STREAM_KEY,
-                            ReadOffset.from("0-0"), RedisConfig.CALLBACK_CONSUMER_GROUP);
-                        redisTemplate.opsForStream().delete(RedisConfig.CALLBACK_STREAM_KEY, initId);
+                        RedisStreamErrors.createGroupIfMissing(
+                            redisTemplate.opsForStream(), RedisConfig.CALLBACK_STREAM_KEY, RedisConfig.CALLBACK_CONSUMER_GROUP);
                     } catch (Exception e2) {
-                        log.warn("CallbackWorker Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
+                        log.warn("Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
                     }
                     continue;
                 }

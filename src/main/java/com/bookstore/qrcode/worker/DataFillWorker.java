@@ -187,14 +187,10 @@ public class DataFillWorker {
                 // NOGROUP: 干净 Redis 首次启动时 Stream/Group 尚未就绪，自动创建后继续
                 if (RedisStreamErrors.isNoGroup(e)) {
                     try {
-                        RecordId initId = redisTemplate.opsForStream()
-                            .add(RedisConfig.DATAFILL_STREAM_KEY, Map.of("_init", "1"));
-                        redisTemplate.opsForStream().createGroup(
-                            RedisConfig.DATAFILL_STREAM_KEY,
-                            ReadOffset.from("0-0"), RedisConfig.DATAFILL_CONSUMER_GROUP);
-                        redisTemplate.opsForStream().delete(RedisConfig.DATAFILL_STREAM_KEY, initId);
+                        RedisStreamErrors.createGroupIfMissing(
+                            redisTemplate.opsForStream(), RedisConfig.DATAFILL_STREAM_KEY, RedisConfig.DATAFILL_CONSUMER_GROUP);
                     } catch (Exception e2) {
-                        log.warn("DataFillWorker Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
+                        log.warn("Stream/ConsumerGroup 创建异常: {}", e2.getMessage());
                     }
                     continue;
                 }
