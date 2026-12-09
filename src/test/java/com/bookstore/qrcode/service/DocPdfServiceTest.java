@@ -148,6 +148,32 @@ class DocPdfServiceTest {
     }
 
     @Test
+    void 整行字段独占一行不与其他字段并排() throws Exception {
+        String json = """
+          {"sections":[{"title":"一、学生及家长基本信息","blocks":[
+            {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true},
+            {"type":"field","name":"address","label":"家庭住址","input":"text","required":true,"fullWidth":true}
+          ]}]}
+          """;
+        DocSchema schema = parser.parse(json);
+        parser.validate(schema);
+
+        byte[] pdf = service.render(new DocPdfService.DocPdfContext(
+            "确认书", null, null, schema,
+            Map.of("studentName", "张三", "address", "某某路1号"),
+            Map.of(), "兰州一中", "二年级", "2班", "0931-1", null,
+            LocalDateTime.of(2026, 12, 9, 10, 0)));
+
+        String text = extract(pdf);
+        String nameLine = lineContaining(text, "学生姓名");
+        String addrLine = lineContaining(text, "家庭住址");
+        assertThat(nameLine).as("学生姓名行").isNotNull();
+        assertThat(addrLine).as("家庭住址行").isNotNull();
+        assertThat(nameLine).as("整行字段不应与学生姓名并排").doesNotContain("家庭住址");
+        assertThat(addrLine).as("整行字段不应与学生姓名并排").doesNotContain("学生姓名");
+    }
+
+    @Test
     void 附页页脚与正文页脚纵向对齐() throws Exception {
         byte[] base = service.render(ctxWithName("张三"));
         int basePages = pageCount(base);
@@ -238,6 +264,15 @@ class DocPdfServiceTest {
         try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
             return new PDFTextStripper().getText(doc);
         }
+    }
+
+    private static String lineContaining(String text, String needle) {
+        for (String line : text.split("\n")) {
+            if (line.contains(needle)) {
+                return line;
+            }
+        }
+        return null;
     }
 
     /** 读出包含指定文本的行首字符纵坐标（基线）。 */

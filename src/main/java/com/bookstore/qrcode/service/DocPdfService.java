@@ -384,16 +384,17 @@ public class DocPdfService {
                 }
                 List<Block> blocks = section.blocks();
                 for (int b = 0; b < blocks.size(); b++) {
-                    if (!isField(blocks.get(b))) {
+                    if (!isPairableField(blocks.get(b))) {
+                        // 非字段或 fullWidth 字段：独占整行（后者经 appendBlock 走普通段落）。
                         appendBlock(body, ctx, fieldData, regionVars, blocks.get(b), s, b);
                         continue;
                     }
                     int end = b;
-                    while (end < blocks.size() && isField(blocks.get(end))) {
+                    while (end < blocks.size() && isPairableField(blocks.get(end))) {
                         end++;
                     }
                     if (end - b >= 2) {
-                        // 连续的 field 块两两并排，做成信息表；单字段仍独占一行。
+                        // 连续的普通字段两两并排，做成信息表；单字段仍独占一行。
                         appendFieldTable(body, ctx, fieldData, blocks.subList(b, end));
                     } else {
                         appendBlock(body, ctx, fieldData, regionVars, blocks.get(b), s, b);
@@ -414,6 +415,11 @@ public class DocPdfService {
 
     private static boolean isField(Block block) {
         return block != null && "field".equals(block.type());
+    }
+
+    /** 可与相邻字段并排的字段：普通 field，且未标记 fullWidth（整行）。 */
+    private static boolean isPairableField(Block block) {
+        return isField(block) && !block.fullWidth();
     }
 
     /** 把一串连续字段两两并排渲染成两列表格；奇数个时末行右格留空。 */

@@ -124,7 +124,7 @@ class DocPdfGenerationServiceTest {
     @DisplayName("按提交年级把目录逐页图片追加到成稿 PDF")
     void 按年级追加目录图片() {
         DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
-            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true, false);
         String snapshot = DocPdfService.snapshotJson("确认书", null, null,
             new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
         String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"
@@ -161,7 +161,7 @@ class DocPdfGenerationServiceTest {
     @DisplayName("提交年级无对应目录时不追加，成稿即为原 PDF")
     void 无对应年级不追加() {
         DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
-            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true, false);
         String snapshot = DocPdfService.snapshotJson("确认书", null, null,
             new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
         String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"
@@ -188,7 +188,7 @@ class DocPdfGenerationServiceTest {
     @DisplayName("目录图片读取失败时抛异常交由上层重试")
     void 目录图片读取失败时抛异常() {
         DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
-            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true, false);
         String snapshot = DocPdfService.snapshotJson("确认书", null, null,
             new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
         String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"

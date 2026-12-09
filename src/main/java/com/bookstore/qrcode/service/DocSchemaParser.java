@@ -96,7 +96,7 @@ public class DocSchemaParser {
         }
         return new Block(block.type(), block.name(), block.label(), block.input(), required,
             block.options(), block.placeholder(), maxLength, block.tag(), block.key(),
-            block.source(), block.text(), mode, block.byGrade());
+            block.source(), block.text(), mode, block.byGrade(), block.fullWidth());
     }
 
     /** 校验模板结构；失败抛 IllegalArgumentException（中文消息）。 */
@@ -133,6 +133,9 @@ public class DocSchemaParser {
                 }
                 if (block.byGrade() && !"link".equals(type)) {
                     throw new IllegalArgumentException(where + "只有文件链接块支持按年级");
+                }
+                if (block.fullWidth() && !"field".equals(type)) {
+                    throw new IllegalArgumentException(where + "只有字段块支持整行（fullWidth）");
                 }
 
                 switch (type) {

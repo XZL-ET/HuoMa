@@ -31,7 +31,8 @@ public record DocSchema(List<Section> sections) {
                         String source,
                         String text,
                         String mode,
-                        boolean byGrade) {
+                        boolean byGrade,
+                        boolean fullWidth) {
     }
 
     public record TagRule(Boolean enabled, String group) {

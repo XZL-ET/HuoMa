@@ -372,7 +372,7 @@ class TagServiceTest {
     private static DocSchema.Block docField(String name, String label, String input,
                                             DocSchema.TagRule tag) {
         return new DocSchema.Block("field", name, label, input, false, null,
-            null, null, tag, null, null, null, null, false);
+            null, null, tag, null, null, null, null, false, false);
     }
 
     /**

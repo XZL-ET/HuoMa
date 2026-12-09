@@ -60,6 +60,6 @@ class DocTagPlannerTest {
     private static DocSchema.Block field(String name, String label, String input,
                                          List<String> options, DocSchema.TagRule tag) {
         return new DocSchema.Block("field", name, label, input, false, options,
-            null, null, tag, null, null, null, null, false);
+            null, null, tag, null, null, null, null, false, false);
     }
 }
