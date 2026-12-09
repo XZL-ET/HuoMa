@@ -169,6 +169,9 @@ public interface QrCodeRepository extends JpaRepository<QrCode, Long> {
          + "ORDER BY q.regionCity, q.regionDistrict")
     List<Object[]> findDistinctCityDistrictPairs();
 
+    /** 查询指定市州 + 区县下的全部活码（用于地区年级候选推导的特殊活码兜底判断） */
+    List<QrCode> findByRegionCityAndRegionDistrict(String regionCity, String regionDistrict);
+
     /**
      * 获取所有已使用的学校名称列表（去重、排序）。
      *

@@ -46,6 +46,11 @@ public class SchoolSelectionService {
         "一年级", "二年级", "三年级", "四年级", "五年级", "六年级",
         "七年级", "八年级", "九年级", "高一", "高二", "高三");
 
+    /** 含幼儿园的全学段年级全序（小班/中班/大班 → 小学六 → 初中三 → 高中三）。 */
+    public static final List<String> ALL_STAGE_GRADES = STAGE_ORDER.stream()
+        .flatMap(s -> GRADE_MAP.getOrDefault(s, List.of()).stream())
+        .toList();
+
     public boolean isCountyCode(QrCode qr) {
         return qr != null && qr.getSchoolId() != null
             && qr.getSchoolId().startsWith(COUNTY_PREFIX);
@@ -130,6 +135,63 @@ public class SchoolSelectionService {
             .filter(stages::contains)
             .flatMap(s -> GRADE_MAP.getOrDefault(s, List.of()).stream())
             .toList();
+    }
+
+    /**
+     * 按市州 + 区县推导地区年级候选：取该区县学校分类学段的并集。
+     * 任一环节无法确定年级覆盖（区县无学校、学校无分类、分类学段空白、锁定码/联盟码引用了
+     * 解析不到的学校）时并入 12 年级全集兜底，保证家长可选的年级都在候选内。
+     */
+    public List<String> listGradesForRegion(String city, String district) {
+        if (city == null || city.isBlank() || district == null || district.isBlank()) {
+            return ALL_GRADES;
+        }
+        List<School> schools =
+            schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName(city, district);
+        Set<String> grades = new LinkedHashSet<>();
+        boolean needAll = schools.isEmpty();
+        Set<String> schoolNames = new HashSet<>();
+        for (School school : schools) {
+            if (school.getSchoolName() != null) schoolNames.add(school.getSchoolName().trim());
+            if (school.getCategoryId() == null) {
+                needAll = true;
+                continue;
+            }
+            SchoolCategory category = categoryRepo.findById(school.getCategoryId()).orElse(null);
+            if (category == null || category.getGradeStages() == null || category.getGradeStages().isBlank()) {
+                needAll = true;
+                continue;
+            }
+            List<String> expanded = expandGradeStages(category.getGradeStages());
+            if (expanded.isEmpty()) {
+                needAll = true;
+                continue;
+            }
+            grades.addAll(expanded);
+        }
+        for (QrCode qr : qrCodeRepo.findByRegionCityAndRegionDistrict(city, district)) {
+            if (qr.getGroupId() != null) {
+                QrCodeGroup group = groupRepo.findById(qr.getGroupId()).orElse(null);
+                if (group != null && group.getSchoolList() != null && !group.getSchoolList().isBlank()) {
+                    for (String line : group.getSchoolList().split("\\n")) {
+                        String name = line.strip();
+                        if (!name.isEmpty() && !schoolNames.contains(name)) {
+                            needAll = true;
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
+            if (!isCountyCode(qr)
+                && (qr.getSchoolId() == null || qr.getSchoolId().isBlank()
+                    || schoolRepo.findBySchoolIdAndDeletedFalse(qr.getSchoolId()).isEmpty())) {
+                needAll = true;
+            }
+        }
+        if (needAll) grades.addAll(ALL_GRADES);
+        if (grades.isEmpty()) grades.addAll(ALL_GRADES);
+        return ALL_STAGE_GRADES.stream().filter(grades::contains).toList();
     }
 
     public record SchoolOption(String schoolId, String schoolName) {}

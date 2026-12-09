@@ -1,5 +1,7 @@
 package com.bookstore.qrcode.service;
 
+import com.bookstore.qrcode.entity.QrCode;
+import com.bookstore.qrcode.entity.QrCodeGroup;
 import com.bookstore.qrcode.entity.School;
 import com.bookstore.qrcode.entity.SchoolCategory;
 import com.bookstore.qrcode.repository.QrAgentRepository;
@@ -115,5 +117,63 @@ class SchoolSelectionGradeTest {
 
         assertThat(service.listGradesForSchool("s-kg"))
             .containsExactly("小班", "中班", "大班");
+    }
+
+    @Test
+    @DisplayName("地区年级取学校分类并集并按固定顺序")
+    void 地区并集() {
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName("白银市", "白银区"))
+            .thenReturn(List.of(school("s-primary", 10L), school("s-junior", 11L)));
+        when(categoryRepo.findById(10L)).thenReturn(Optional.of(
+            SchoolCategory.builder().id(10L).gradeStages("小学").build()));
+        when(categoryRepo.findById(11L)).thenReturn(Optional.of(
+            SchoolCategory.builder().id(11L).gradeStages("初中").build()));
+        when(qrCodeRepo.findByRegionCityAndRegionDistrict("白银市", "白银区")).thenReturn(List.of());
+
+        assertThat(service.listGradesForRegion("白银市", "白银区")).containsExactly(
+            "一年级", "二年级", "三年级", "四年级", "五年级", "六年级",
+            "七年级", "八年级", "九年级");
+    }
+
+    @Test
+    @DisplayName("锁定码学校不存在时并入 12 年级全集")
+    void 锁定码学校缺失兜底() {
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName("白银市", "白银区"))
+            .thenReturn(List.of(school("s-primary", 10L)));
+        when(categoryRepo.findById(10L)).thenReturn(Optional.of(
+            SchoolCategory.builder().id(10L).gradeStages("小学").build()));
+        when(qrCodeRepo.findByRegionCityAndRegionDistrict("白银市", "白银区"))
+            .thenReturn(List.of(QrCode.builder().regionCity("白银市").regionDistrict("白银区")
+                .schoolId("s-gone").build()));
+
+        assertThat(service.listGradesForRegion("白银市", "白银区")).hasSize(12);
+    }
+
+    @Test
+    @DisplayName("联盟名单含解析不到的名字时并入 12 年级全集")
+    void 联盟名单未解析兜底() {
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName("白银市", "白银区"))
+            .thenReturn(List.of(school("s-primary", 10L)));
+        when(categoryRepo.findById(10L)).thenReturn(Optional.of(
+            SchoolCategory.builder().id(10L).gradeStages("小学").build()));
+        QrCode alliance = QrCode.builder().regionCity("白银市").regionDistrict("白银区")
+            .groupId(7L).build();
+        when(qrCodeRepo.findByRegionCityAndRegionDistrict("白银市", "白银区"))
+            .thenReturn(List.of(alliance));
+        when(groupRepo.findById(7L)).thenReturn(Optional.of(
+            QrCodeGroup.builder().id(7L).schoolList("某校\n外校").build()));
+
+        assertThat(service.listGradesForRegion("白银市", "白银区")).hasSize(12);
+    }
+
+    @Test
+    @DisplayName("无学校兜底 12 年级全集")
+    void 无学校兜底() {
+        when(schoolRepo.findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName("白银市", "白银区"))
+            .thenReturn(List.of());
+        when(qrCodeRepo.findByRegionCityAndRegionDistrict("白银市", "白银区")).thenReturn(List.of());
+
+        assertThat(service.listGradesForRegion("白银市", "白银区"))
+            .containsExactlyElementsOf(SchoolSelectionService.ALL_GRADES);
     }
 }
