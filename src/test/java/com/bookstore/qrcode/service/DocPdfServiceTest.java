@@ -4,6 +4,7 @@ import com.bookstore.qrcode.dto.DocSchema;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
@@ -12,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,6 +118,21 @@ class DocPdfServiceTest {
         assertThat(text).contains("—");
     }
 
+    @Test
+    void 签字日期右对齐() throws Exception {
+        byte[] pdf = service.render(ctxWithName("张三"));
+        PositionStripper stripper = new PositionStripper();
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            stripper.getText(doc);
+        }
+
+        assertThat(stripper.nameX).as("学生姓名行定位").isNotNull();
+        assertThat(stripper.dateX).as("签字日期行定位").isNotNull();
+        assertThat(stripper.dateX)
+            .as("签字日期行应位于左对齐内容右侧")
+            .isGreaterThan(stripper.nameX + 100);
+    }
+
     private DocPdfService.DocPdfContext ctxWithName(String studentName) throws IOException {
         DocSchema schema = parser.parse(SCHEMA_JSON);
         parser.validate(schema);
@@ -147,6 +164,30 @@ class DocPdfServiceTest {
     private static String extract(byte[] pdf) throws IOException {
         try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
             return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    /** 记录「学生姓名」「签字日期」两行首字符的横坐标，用于断言对齐。 */
+    private static final class PositionStripper extends PDFTextStripper {
+        private Double nameX;
+        private Double dateX;
+
+        PositionStripper() throws IOException {
+            super();
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> positions) throws IOException {
+            if (!positions.isEmpty()) {
+                double x = positions.get(0).getXDirAdj();
+                if (nameX == null && text.contains("学生姓名")) {
+                    nameX = x;
+                }
+                if (dateX == null && text.contains("签字日期")) {
+                    dateX = x;
+                }
+            }
+            super.writeString(text, positions);
         }
     }
 }

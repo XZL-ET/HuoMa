@@ -86,6 +86,9 @@ public class DocPdfService {
         p.paragraph {
           white-space: pre-wrap;
         }
+        p.date {
+          text-align: right;
+        }
         span.label {
           font-weight: bold;
         }
@@ -315,7 +318,7 @@ public class DocPdfService {
                 .append("<span class=\"value\">").append(esc(linkValue(regionVars, block, ctx.grade()))).append("</span></p>");
             case "consent" -> body.append("<p class=\"consent\">✓ ").append(esc(block.text())).append("</p>");
             case "signature" -> appendSignature(body, ctx, block);
-            case "date" -> body.append("<p>")
+            case "date" -> body.append("<p class=\"date\">")
                 .append(labelSpan(block.label()))
                 .append("<span class=\"value\">")
                 .append(esc(dateValue(ctx, fieldData, block, sectionIndex, blockIndex)))
