@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import com.bookstore.qrcode.entity.Customer;
 import com.bookstore.qrcode.repository.CustomerRepository;
 import com.bookstore.qrcode.service.MessageGuardService.ErrorAction;
@@ -184,7 +185,7 @@ public class DataFillWorker {
                 break;
             } catch (Exception e) {
                 // NOGROUP: 干净 Redis 首次启动时 Stream/Group 尚未就绪，自动创建后继续
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (RedisStreamErrors.isNoGroup(e)) {
                     try {
                         RecordId initId = redisTemplate.opsForStream()
                             .add(RedisConfig.DATAFILL_STREAM_KEY, Map.of("_init", "1"));

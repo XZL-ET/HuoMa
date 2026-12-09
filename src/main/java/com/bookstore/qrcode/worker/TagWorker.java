@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import com.bookstore.qrcode.service.LeakMetrics;
 import com.bookstore.qrcode.service.MessageGuardService;
 import com.bookstore.qrcode.service.TagService;
@@ -236,7 +237,7 @@ public class TagWorker {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception e) {
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (RedisStreamErrors.isNoGroup(e)) {
                     try {
                         RecordId initId = redisTemplate.opsForStream()
                             .add(RedisConfig.TAG_STREAM_KEY, Map.of("_init", "1"));

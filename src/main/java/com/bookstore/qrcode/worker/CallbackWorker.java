@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import com.bookstore.qrcode.entity.QrCode;
 import com.bookstore.qrcode.service.*;
 import com.bookstore.qrcode.wecom.*;
@@ -263,7 +264,7 @@ public class CallbackWorker {
                 break;
             } catch (Exception e) {
                 // NOGROUP: 消费者组被删除后自动重建（与 TagWorker/DataFillWorker 一致的自愈逻辑）
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (RedisStreamErrors.isNoGroup(e)) {
                     try {
                         // 占位消息确保 Stream 存在（Redis < 7.0 要求），
                         // 用 XDEL 精确删除占位消息，避免 trim(0) 误删未消费的合法消息

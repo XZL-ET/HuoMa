@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import com.bookstore.qrcode.service.AlertService;
 import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocRoutingService;
@@ -184,7 +185,7 @@ public class OutboundMsgWorker {
                 } catch (Exception e) { log.debug("OUTBOUND trim skip: {}", e.getMessage()); }
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             catch (Exception e) {
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (RedisStreamErrors.isNoGroup(e)) {
                     try {
                         RecordId initId = redisTemplate.opsForStream()
                             .add(RedisConfig.OUTBOUND_STREAM_KEY, Map.of("_init", "1"));

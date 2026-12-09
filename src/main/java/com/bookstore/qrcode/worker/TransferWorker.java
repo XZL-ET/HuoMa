@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
+import com.bookstore.qrcode.util.RedisStreamErrors;
 import com.bookstore.qrcode.service.TransferService;
 import com.bookstore.qrcode.service.MessageGuardService;
 import com.bookstore.qrcode.service.MessageGuardService.ErrorAction;
@@ -151,7 +152,7 @@ public class TransferWorker {
                 } catch (Exception e) { log.debug("TRANSFER trim skip: {}", e.getMessage()); }
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             catch (Exception e) {
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (RedisStreamErrors.isNoGroup(e)) {
                     try {
                         RecordId initId = redisTemplate.opsForStream()
                             .add(RedisConfig.TRANSFER_STREAM_KEY, Map.of("_init", "1"));
