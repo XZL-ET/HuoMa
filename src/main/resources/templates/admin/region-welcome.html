@@ -360,8 +360,10 @@
                 var page = form.querySelector('[name="mpPage"]');
                 var title = form.querySelector('[name="mpTitle"]');
                 var cover = form.querySelector('[name="cover"]');
+                var school = form.querySelector('[name="schoolId"]');
                 var noCover = !cover || !cover.files || cover.files.length === 0;
-                if (isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
+                // 选了学校即视为有内容：学校作用域行即使文案/卡全空也有意义（抑制区县通用卡）。
+                if (isEmpty(school) && isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
                     if (!confirm('该配置不会改变任何内容，仍要保存吗？')) {
                         e.preventDefault();
                     }
