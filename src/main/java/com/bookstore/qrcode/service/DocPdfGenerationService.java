@@ -114,9 +114,12 @@ public class DocPdfGenerationService {
                 continue;
             }
             byte[] bytes = storageService.readByKey(key);
-            if (bytes != null && bytes.length > 0) {
-                sink.add(bytes);
+            if (bytes == null || bytes.length == 0) {
+                // 快照里声明了该页却读不到：可能是 OSS 瞬时故障，抛出让 Worker 重试，
+                // 避免把缺失目录页的成稿静默归档并 ACK。
+                throw new IllegalStateException("目录图片读取失败: " + key);
             }
+            sink.add(bytes);
         }
     }
 

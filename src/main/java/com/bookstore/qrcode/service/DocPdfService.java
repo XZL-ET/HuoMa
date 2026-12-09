@@ -11,6 +11,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.core.io.ClassPathResource;
@@ -175,9 +176,17 @@ public class DocPdfService {
                 if (image == null || image.length == 0) {
                     continue;
                 }
-                BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(image));
-                if (buffered == null) {
-                    continue;
+                PDImageXObject xObject;
+                BufferedImage buffered = null;
+                if (isJpeg(image)) {
+                    // JPEG 直接以 DCTDecode 透传，避免无损重编码导致成稿体积膨胀。
+                    xObject = JPEGFactory.createFromStream(doc, new ByteArrayInputStream(image));
+                } else {
+                    buffered = ImageIO.read(new ByteArrayInputStream(image));
+                    if (buffered == null) {
+                        continue;
+                    }
+                    xObject = LosslessFactory.createFromImage(doc, buffered);
                 }
                 if (footerFont == null) {
                     footerFont = PDType0Font.load(doc, new ByteArrayInputStream(canonicalFontBytes()), true);
@@ -185,7 +194,6 @@ public class DocPdfService {
                 PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
                 doc.addPage(page);
                 try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                    PDImageXObject xObject = LosslessFactory.createFromImage(doc, buffered);
                     float scale = Math.min(pageWidth / xObject.getWidth(), pageHeight / xObject.getHeight());
                     float drawWidth = xObject.getWidth() * scale;
                     float drawHeight = xObject.getHeight() * scale;
@@ -193,7 +201,9 @@ public class DocPdfService {
                         (pageHeight - drawHeight) / 2f, drawWidth, drawHeight);
                     drawFooter(content, footerFont, pageWidth, basePageCount + ++appendedCount);
                 }
-                buffered.flush();
+                if (buffered != null) {
+                    buffered.flush();
+                }
             }
             boolean appended = appendedCount > 0;
             if (!appended) {
@@ -205,6 +215,12 @@ public class DocPdfService {
         } catch (IOException e) {
             throw new IllegalStateException("追加目录图片页失败", e);
         }
+    }
+
+    /** 依据文件头 SOI 标记（FF D8 FF）识别 JPEG。 */
+    private static boolean isJpeg(byte[] bytes) {
+        return bytes.length >= 3
+            && (bytes[0] & 0xff) == 0xFF && (bytes[1] & 0xff) == 0xD8 && (bytes[2] & 0xff) == 0xFF;
     }
 
     /** 在目录附页底部居中画「第 N 页」，字号与颜色沿用正文页脚。 */

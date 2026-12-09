@@ -2,7 +2,13 @@ package com.bookstore.qrcode.service;
 
 import com.bookstore.qrcode.dto.DocSchema;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
@@ -100,6 +106,31 @@ class DocPdfServiceTest {
         assertThat(service.appendImages(base, List.of())).isSameAs(base);
     }
 
+    @Test
+    void 追加JPEG目录页以DCTDecode透传() throws Exception {
+        byte[] base = service.render(ctxWithName("张三"));
+
+        byte[] merged = service.appendImages(base, List.of(jpegBytes(60, 80)));
+
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(merged))) {
+            PDPage last = doc.getPage(doc.getNumberOfPages() - 1);
+            PDResources resources = last.getResources();
+            boolean dctDecode = false;
+            for (COSName name : resources.getXObjectNames()) {
+                PDXObject xObject = resources.getXObject(name);
+                if (xObject instanceof PDImageXObject image) {
+                    COSBase filter = image.getCOSObject().getDictionaryObject(COSName.FILTER);
+                    if (COSName.DCT_DECODE.equals(filter)) {
+                        dctDecode = true;
+                    }
+                }
+            }
+            assertThat(dctDecode)
+                .as("JPEG 应以 DCTDecode 原样嵌入，而非无损重编码")
+                .isTrue();
+        }
+    }
+
     private DocPdfService.DocPdfContext ctxWithName(String studentName) throws IOException {
         DocSchema schema = parser.parse(SCHEMA_JSON);
         parser.validate(schema);
@@ -125,6 +156,13 @@ class DocPdfServiceTest {
         BufferedImage image = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
+    private static byte[] jpegBytes(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", out);
         return out.toByteArray();
     }
 

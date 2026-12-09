@@ -184,6 +184,31 @@ class DocPdfGenerationServiceTest {
         assertThat(stored.getValue()).containsExactly(9);
     }
 
+    @Test
+    @DisplayName("目录图片读取失败时抛异常交由上层重试")
+    void 目录图片读取失败时抛异常() {
+        DocSchema.Block link = new DocSchema.Block("link", null, "点击查看教辅目录",
+            null, null, null, null, null, null, "directory_pdf", null, null, null, true);
+        String snapshot = DocPdfService.snapshotJson("确认书", null, null,
+            new DocSchema(List.of(new DocSchema.Section("二", List.of(link)))));
+        String vars = "{\"directory_pdf\":{\"grades\":{\"一年级\":"
+            + "{\"url\":\"https://oss/g1.pdf\",\"key\":\"doc-catalogs/g1.pdf\",\"images\":"
+            + "[{\"url\":\"a\",\"key\":\"doc-catalogs/g1-p1.png\"}]}}}}";
+        DocSubmission row = DocSubmission.builder()
+            .id(100L).qrCodeId(3L).schoolName("城关一小").grade("一年级").className("2班")
+            .templateSnapshot(snapshot).fieldData("{}")
+            .regionVarsSnapshot(vars)
+            .submittedAt(LocalDateTime.of(2026, 12, 9, 10, 0)).viewToken("tok").voided(false)
+            .build();
+        when(pdfService.render(any())).thenReturn(new byte[]{9});
+        when(storage.readByKey("doc-catalogs/g1-p1.png")).thenReturn(null);
+
+        assertThatThrownBy(() -> service.generateAndStore(row))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("目录图片");
+        verify(storage, never()).storePdf(any());
+    }
+
     private static DocSubmission submission(String signatureKey, String pdfKey) {
         String snapshot = DocPdfService.snapshotJson(
             "确认书", "请核对信息", "落款", new DocSchema(List.of()));
