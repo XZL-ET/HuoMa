@@ -186,6 +186,20 @@ class DocRegionConfigServiceTest {
     }
 
     @Test
+    @DisplayName("欢迎语恰好 500 字允许保存")
+    void 欢迎语五百字允许() {
+        when(regionRepo.existsByRegionCityAndRegionDistrictAndIdNot("兰州市", "城关区", -1L))
+            .thenReturn(false);
+        String text = "字".repeat(500);
+
+        DocRegionConfig saved = service.create(new DocRegionConfigService.SaveForm(
+            "兰州市", "城关区", 1L, true, text, Map.of()), "admin");
+
+        assertThat(saved.getWelcomeText()).hasSize(500).isEqualTo(text);
+        verify(regionRepo).save(any(DocRegionConfig.class));
+    }
+
+    @Test
     @DisplayName("更新可清空欢迎语")
     void 更新清空欢迎语() {
         DocRegionConfig existing = DocRegionConfig.builder()

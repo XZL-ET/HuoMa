@@ -130,11 +130,14 @@ class AdminDocRegionControllerWebTest {
     @Test
     @DisplayName("列表与编辑框渲染欢迎语")
     void 渲染欢迎语() throws Exception {
+        // 超过 20 字：列表首列被 abbreviate 截断，完整文案只出现在编辑框 textarea 内，
+        // 因此“完整文案存在”能真正验证 textarea 回填，而非被列表行凑巧满足。
+        String welcome = "家长您好，请仔细阅读并签署学生自愿购买教辅材料确认书";
         DocTemplate template = DocTemplate.builder().id(1L).name("意向确认单").title("标题")
             .schemaJson("{\"sections\":[]}").build();
         DocRegionConfig config = DocRegionConfig.builder().id(1L)
             .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
-            .welcomeText("家长您好，请签署确认单").variables("{}").build();
+            .welcomeText(welcome).variables("{}").build();
         when(templateService.listAll()).thenReturn(List.of(template));
         when(regionService.listAll()).thenReturn(List.of(config));
         when(regionService.variablesOf(1L)).thenReturn(List.of());
@@ -145,7 +148,8 @@ class AdminDocRegionControllerWebTest {
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("name=\"welcomeText\"")))
             .andExpect(content().string(containsString("maxlength=\"500\"")))
-            .andExpect(content().string(containsString("家长您好，请签署确认单")));
+            .andExpect(content().string(containsString("欢迎语：家长您好")))
+            .andExpect(content().string(containsString(welcome)));
     }
 
     @Test

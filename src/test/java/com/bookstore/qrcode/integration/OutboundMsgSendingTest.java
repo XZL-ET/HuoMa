@@ -353,6 +353,46 @@ class OutboundMsgSendingTest extends BaseIntegrationTest {
             eq("兰州市第一小学家长您好，请签署确认单"));
     }
 
+    @Test
+    @DisplayName("文书欢迎语中的老师名变量被替换")
+    void 文书欢迎语老师名替换() throws Exception {
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("{{teacher_name}}老师您好，请签署确认单").build());
+        QrCode qr = createQrCode("兰州市第一小学", "SCH-014", null, null);
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-014", "agent1", qr.getId(), "113", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-014"),
+            eq("Agent One老师您好，请签署确认单"));
+    }
+
+    @Test
+    @DisplayName("活码地区为空时不使用文书配置也不报错")
+    void 空地区活码不覆盖() throws Exception {
+        // qr_code.region_city/district 为 NOT NULL，DB 层不存在 null 地区；
+        // 「地区为空」的退化输入是空串，此时不得套用任何地区文书欢迎语，也不应抛异常。
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("不应使用").build());
+        QrCode qr = qrCodeRepo.save(QrCode.builder()
+            .schoolName("无地区学校").schoolId("SCH-013")
+            .regionCity("").regionDistrict("")
+            .welcomeText(null)
+            .status(QrCode.QrCodeStatus.active)
+            .rotateMode(QrCode.RotateMode.auto)
+            .createMode(QrCode.CreateMode.manual)
+            .scene(Scene.daily_push)
+            .build());
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-013", "agent1", qr.getId(), "112", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-013"),
+            eq("无地区学校家长您好～欢迎加入XX书店家校服务！"));
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 构造函数
     // ═══════════════════════════════════════════════════════════════
