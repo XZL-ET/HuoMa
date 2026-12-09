@@ -17,14 +17,15 @@ import java.util.Optional;
 public interface RegionWelcomeConfigRepository extends JpaRepository<RegionWelcomeConfig, Long> {
 
     /**
-     * 按城市和区县精确查找配置（不区分启用状态）。
+     * 按学校ID查找已启用的配置（学校作用域，跨区县唯一）。
      */
-    Optional<RegionWelcomeConfig> findByRegionCityAndRegionDistrict(String regionCity, String regionDistrict);
+    Optional<RegionWelcomeConfig> findBySchoolIdAndEnabledTrue(String schoolId);
 
     /**
-     * 按城市和区县查找已启用的配置。
+     * 按城市、区县和学校ID查找已启用的配置（schoolId 传空串表示区县通用）。
      */
-    Optional<RegionWelcomeConfig> findByRegionCityAndRegionDistrictAndEnabledTrue(String regionCity, String regionDistrict);
+    Optional<RegionWelcomeConfig> findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(
+            String regionCity, String regionDistrict, String schoolId);
 
     /**
      * 查询所有已启用的配置。
@@ -32,14 +33,26 @@ public interface RegionWelcomeConfigRepository extends JpaRepository<RegionWelco
     List<RegionWelcomeConfig> findByEnabledTrue();
 
     /**
-     * 检查某城市和区县是否已存在配置。
+     * 检查某学校ID是否已存在配置。
      */
-    boolean existsByRegionCityAndRegionDistrict(String regionCity, String regionDistrict);
+    boolean existsBySchoolId(String schoolId);
 
     /**
-     * 检查除指定 id 外是否已存在同城市、区县的配置（编辑时校验唯一性）。
+     * 检查除指定 id 外是否已存在同学校ID的配置（编辑时校验唯一性）。
      */
-    boolean existsByRegionCityAndRegionDistrictAndIdNot(String regionCity, String regionDistrict, Long id);
+    boolean existsBySchoolIdAndIdNot(String schoolId, Long id);
+
+    /**
+     * 检查某城市、区县、学校组合是否已存在配置。
+     */
+    boolean existsByRegionCityAndRegionDistrictAndSchoolId(
+            String regionCity, String regionDistrict, String schoolId);
+
+    /**
+     * 检查除指定 id 外是否已存在同城市、区县、学校的配置（编辑时校验唯一性）。
+     */
+    boolean existsByRegionCityAndRegionDistrictAndSchoolIdAndIdNot(
+            String regionCity, String regionDistrict, String schoolId, Long id);
 
     /**
      * 按城市、区县升序返回全部配置。

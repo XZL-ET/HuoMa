@@ -45,17 +45,18 @@ class RegionWelcomeConfigRepositoryTest extends BaseIntegrationTest {
     @DisplayName("禁用记录不会被启用查询返回")
     void disabledRowIsNotReturnedByEnabledLookup() {
         repo.save(RegionWelcomeConfig.builder()
-                .regionCity("佛山市").regionDistrict("南海区").enabled(false).build());
-        assertThat(repo.findByRegionCityAndRegionDistrictAndEnabledTrue("佛山市", "南海区")).isEmpty();
+                .regionCity("佛山市").regionDistrict("南海区").schoolId("").enabled(false).build());
+        assertThat(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue("佛山市", "南海区", ""))
+                .isEmpty();
     }
 
     @Test
     @DisplayName("启用记录可被启用查询命中")
     void enabledRowIsReturnedByEnabledLookup() {
         repo.save(RegionWelcomeConfig.builder()
-                .regionCity("佛山市").regionDistrict("顺德区").enabled(true)
+                .regionCity("佛山市").regionDistrict("顺德区").schoolId("").enabled(true)
                 .welcomeText("欢迎").build());
-        assertThat(repo.findByRegionCityAndRegionDistrictAndEnabledTrue("佛山市", "顺德区"))
+        assertThat(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue("佛山市", "顺德区", ""))
                 .isPresent()
                 .get()
                 .extracting(RegionWelcomeConfig::getWelcomeText)
@@ -63,22 +64,47 @@ class RegionWelcomeConfigRepositoryTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("exists 系列方法按城市+区县判断")
+    @DisplayName("exists 系列方法按城市+区县+学校判断")
     void existsLookups() {
         RegionWelcomeConfig saved = repo.save(RegionWelcomeConfig.builder()
-                .regionCity("广州市").regionDistrict("天河区").enabled(true).build());
-        assertThat(repo.existsByRegionCityAndRegionDistrict("广州市", "天河区")).isTrue();
-        assertThat(repo.existsByRegionCityAndRegionDistrict("广州市", "越秀区")).isFalse();
-        assertThat(repo.existsByRegionCityAndRegionDistrictAndIdNot("广州市", "天河区", saved.getId())).isFalse();
-        assertThat(repo.existsByRegionCityAndRegionDistrictAndIdNot("广州市", "天河区", -1L)).isTrue();
+                .regionCity("广州市").regionDistrict("天河区").schoolId("").enabled(true).build());
+        assertThat(repo.existsByRegionCityAndRegionDistrictAndSchoolId("广州市", "天河区", "")).isTrue();
+        assertThat(repo.existsByRegionCityAndRegionDistrictAndSchoolId("广州市", "越秀区", "")).isFalse();
+        assertThat(repo.existsByRegionCityAndRegionDistrictAndSchoolIdAndIdNot(
+                "广州市", "天河区", "", saved.getId())).isFalse();
+        assertThat(repo.existsByRegionCityAndRegionDistrictAndSchoolIdAndIdNot(
+                "广州市", "天河区", "", -1L)).isTrue();
     }
 
     @Test
-    @DisplayName("按城市+区县取任意记录（含禁用）")
-    void findByCityAndDistrictRegardlessOfEnabled() {
+    @DisplayName("同区县不同学校可各存一行；同区县两条通用行(空学校)被拒绝")
+    void schoolScopeUniqueness() {
         repo.save(RegionWelcomeConfig.builder()
-                .regionCity("深圳市").regionDistrict("南山区").enabled(false).build());
-        assertThat(repo.findByRegionCityAndRegionDistrict("深圳市", "南山区")).isPresent();
+                .regionCity("佛山市").regionDistrict("禅城区").schoolId("").enabled(true).build());
+        // 同区县 + 不同学校 → 允许
+        repo.saveAndFlush(RegionWelcomeConfig.builder()
+                .regionCity("佛山市").regionDistrict("禅城区").schoolId("SCH-A")
+                .schoolName("A校").enabled(true).build());
+        // 同区县 + 空学校再存一条 → 唯一键拒绝
+        assertThrows(DataIntegrityViolationException.class, () -> repo.saveAndFlush(
+                RegionWelcomeConfig.builder()
+                        .regionCity("佛山市").regionDistrict("禅城区").schoolId("").enabled(true).build()));
+    }
+
+    @Test
+    @DisplayName("学校行按 schoolId 查询命中启用项；区县行按空 schoolId 命中")
+    void schoolAndDistrictLookups() {
+        repo.save(RegionWelcomeConfig.builder()
+                .regionCity("佛山市").regionDistrict("禅城区").schoolId("").welcomeText("区县").enabled(true).build());
+        repo.save(RegionWelcomeConfig.builder()
+                .regionCity("佛山市").regionDistrict("禅城区").schoolId("SCH-A").schoolName("A校")
+                .welcomeText("A校文案").enabled(true).build());
+
+        assertThat(repo.findBySchoolIdAndEnabledTrue("SCH-A")).isPresent();
+        assertThat(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue("佛山市", "禅城区", ""))
+                .get().extracting(RegionWelcomeConfig::getWelcomeText).isEqualTo("区县");
+        assertThat(repo.existsBySchoolId("SCH-A")).isTrue();
+        assertThat(repo.existsBySchoolId("SCH-Z")).isFalse();
     }
 
     @Test

@@ -354,6 +354,8 @@ CREATE TABLE IF NOT EXISTS region_welcome_config (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     region_city VARCHAR(50) NOT NULL,
     region_district VARCHAR(50) NOT NULL,
+    school_id VARCHAR(64) NOT NULL DEFAULT '',
+    school_name VARCHAR(128),
     welcome_text VARCHAR(500),
     mp_appid VARCHAR(64),
     mp_page VARCHAR(512),
@@ -365,9 +367,10 @@ CREATE TABLE IF NOT EXISTS region_welcome_config (
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uk_region_welcome UNIQUE (region_city, region_district)
+    CONSTRAINT uk_region_welcome UNIQUE (region_city, region_district, school_id)
 );
 CREATE INDEX IF NOT EXISTS idx_rwc_city ON region_welcome_config (region_city);
+CREATE INDEX IF NOT EXISTS idx_rwc_school ON region_welcome_config (school_id);
 
 -- qr_rotate_log：活码轮换/扩容日志
 CREATE TABLE IF NOT EXISTS qr_rotate_log (

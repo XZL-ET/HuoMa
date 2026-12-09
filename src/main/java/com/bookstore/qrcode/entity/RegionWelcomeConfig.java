@@ -34,6 +34,14 @@ public class RegionWelcomeConfig {
     @Column(name = "region_district", nullable = false, length = 50)
     private String regionDistrict;
 
+    /** 学校ID，空字符串=区县通用 */
+    @Column(name = "school_id", nullable = false, length = 64)
+    private String schoolId;
+
+    /** 学校名称（仅展示） */
+    @Column(name = "school_name", length = 128)
+    private String schoolName;
+
     /** 覆盖用欢迎语文案 */
     @Column(name = "welcome_text", length = 500)
     private String welcomeText;
@@ -84,6 +92,9 @@ public class RegionWelcomeConfig {
         updatedAt = LocalDateTime.now();
         if (enabled == null) {
             enabled = Boolean.TRUE;
+        }
+        if (schoolId == null) {
+            schoolId = "";
         }
     }
 
