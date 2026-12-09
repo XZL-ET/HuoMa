@@ -121,6 +121,7 @@ class RegionWelcomeConfigRepositoryTest extends BaseIntegrationTest {
 
         RegionWelcomeConfig reloaded = repo.findById(saved.getId()).orElseThrow();
         assertThat(reloaded.getVideoKey()).isEqualTo("welcome-videos/v.mp4");
+        assertThat(reloaded.getVideoUrl()).isEqualTo("http://x/v.mp4");
         assertThat(reloaded.getVideoMediaId()).isEqualTo("VMEDIA");
         assertThat(reloaded.getVideoMediaUploadedAt())
             .isEqualTo(java.time.LocalDateTime.of(2026, 12, 9, 10, 0));

@@ -507,6 +507,7 @@ class RegionWelcomeConfigServiceSaveTest {
             new MockMultipartFile("video", "big.mp4", "video/mp4", big), List.of());
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
         assertTrue(ex.getMessage().contains("10MB"));
+        verify(storage, never()).storeVideo(any(), any());
     }
 
     @Test

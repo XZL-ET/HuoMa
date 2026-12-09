@@ -63,8 +63,10 @@
                             <span th:if="${row.config.mpCoverUrl == null}" class="text-muted">—</span>
                         </td>
                         <td>
-                            <span class="badge" th:classappend="${row.videoStatus.cssClass}"
+                            <span class="badge" th:if="${row.config.videoKey != null}"
+                                  th:classappend="${row.videoStatus.cssClass}"
                                   th:text="${row.videoStatus.label}"></span>
+                            <span th:unless="${row.config.videoKey != null}" class="text-muted">—</span>
                         </td>
                         <td>
                             <span class="badge" th:classappend="${row.status.cssClass}"

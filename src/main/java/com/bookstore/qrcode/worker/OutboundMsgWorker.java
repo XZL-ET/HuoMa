@@ -357,7 +357,7 @@ public class OutboundMsgWorker {
         // When welcome_code is available, attach form link directly — one API call for both.
         boolean sent = false;
         if (!isBlank(welcomeCode)) {
-            sent = sendWelcomeWithDegrade(welcomeCode, welcomeText, formAttach, mpAttach, videoAttach);
+            sent = sendWelcomeWithDegrade(externalUserId, welcomeCode, welcomeText, formAttach, mpAttach, videoAttach);
         }
         if (!sent) {
             try {
@@ -403,7 +403,7 @@ public class OutboundMsgWorker {
         }
     }
 
-    private boolean sendWelcomeWithDegrade(String welcomeCode, String text,
+    private boolean sendWelcomeWithDegrade(String externalUserId, String welcomeCode, String text,
             Map<String, Object> form, Map<String, Object> mp, Map<String, Object> video) {
         List<List<Map<String, Object>>> plans = new ArrayList<>();
         addDistinct(plans, attachList(form, mp, video)); // 全量
@@ -413,15 +413,21 @@ public class OutboundMsgWorker {
             List<Map<String, Object>> att = plans.get(i).isEmpty() ? null : plans.get(i);
             try {
                 wecomApi.sendWelcomeMsg(welcomeCode, text, att);
-                log.info("欢迎语已发送，附件数={}", att == null ? 0 : att.size());
+                log.info("欢迎语已发送，附件数={}, to={}", att == null ? 0 : att.size(), externalUserId);
                 return true;
             } catch (Exception e) {
-                log.warn("send_welcome_msg 第 {} 级失败，降级重试", i + 1, e);
+                if (i == plans.size() - 1) {
+                    log.warn("send_welcome_msg 最后一级失败，降级到 sendMessage: to={}", externalUserId, e);
+                } else {
+                    log.warn("send_welcome_msg 第 {}/{} 级失败，降级重试: to={}",
+                        i + 1, plans.size(), externalUserId, e);
+                }
             }
         }
         return false;
     }
 
+    @SafeVarargs
     private static List<Map<String, Object>> attachList(Map<String, Object>... items) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Map<String, Object> it : items) if (it != null) list.add(it);
