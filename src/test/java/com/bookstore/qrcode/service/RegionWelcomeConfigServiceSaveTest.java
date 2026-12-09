@@ -60,29 +60,33 @@ class RegionWelcomeConfigServiceSaveTest {
         return new MockMultipartFile("cover", filename, "image/jpeg", "img".getBytes());
     }
 
+    private static MultipartFile mp4(String name) {
+        return new MockMultipartFile("video", name, "video/mp4", "vid".getBytes());
+    }
+
     private static RegionWelcomeConfigService.SchoolRef school(String id, String name) {
         return new RegionWelcomeConfigService.SchoolRef(id, name);
     }
 
     private static RegionWelcomeConfigService.ConfigForm form() {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, null, null, null, List.of());
+            CITY, DISTRICT, "您好", null, null, null, null, null, null, List.of());
     }
 
     private static RegionWelcomeConfigService.ConfigForm form(String title) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, title, null, null, List.of());
+            CITY, DISTRICT, "您好", null, null, title, null, null, null, List.of());
     }
 
     private static RegionWelcomeConfigService.ConfigForm formWithCover(String title, MultipartFile cover) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", title, null, cover, List.of());
+            CITY, DISTRICT, "您好", APPID, "pages/x", title, null, cover, null, List.of());
     }
 
     private static RegionWelcomeConfigService.ConfigForm formWithSchools(
             List<RegionWelcomeConfigService.SchoolRef> schools) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, null, null, null, schools);
+            CITY, DISTRICT, "您好", null, null, null, null, null, null, schools);
     }
 
     // ==================== 校验 ====================
@@ -96,7 +100,7 @@ class RegionWelcomeConfigServiceSaveTest {
         when(wecomApi.uploadMediaImage(any(), any())).thenReturn("M");
         var form = new RegionWelcomeConfigService.ConfigForm(
             " 佛山市 ", " 禅城区 ", " 你好 ",
-            " " + APPID + " ", " pages/x ", " 卡片 ", null, jpgCover("c.jpg"), List.of());
+            " " + APPID + " ", " pages/x ", " 卡片 ", null, jpgCover("c.jpg"), null, List.of());
 
         var result = service.create(form);
 
@@ -115,7 +119,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 卡字段只填部分时拒绝")
     void partialMiniProgramFieldsRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", null, jpgCover("a.jpg"), List.of());
+            CITY, DISTRICT, "您好", APPID, null, "卡片", null, jpgCover("a.jpg"), null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -128,7 +132,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 卡字段齐全但无封面时拒绝")
     void cardFieldsWithoutCoverRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", null, null, List.of());
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", null, null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -214,7 +218,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 欢迎语 501 字拒绝")
     void welcomeTextOver500IsRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "欢".repeat(501), null, null, "卡片", null, null, List.of());
+            CITY, DISTRICT, "欢".repeat(501), null, null, "卡片", null, null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -289,7 +293,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — AppID 格式不合法时拒绝")
     void invalidAppIdFormatRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", "wx-app", "pages/x", "卡片", null, null, List.of());
+            CITY, DISTRICT, "您好", "wx-app", "pages/x", "卡片", null, null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -301,7 +305,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 停用配置允许卡字段不完整")
     void createDisabledAllowsPartialMiniProgramFields() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, List.of());
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, null, List.of());
 
         var result = service.create(form);
 
@@ -318,7 +322,7 @@ class RegionWelcomeConfigServiceSaveTest {
             .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", true, jpgCover("a.jpg"), List.of());
+            CITY, DISTRICT, "您好", APPID, null, "卡片", true, jpgCover("a.jpg"), null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
 
@@ -333,7 +337,7 @@ class RegionWelcomeConfigServiceSaveTest {
             .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", true, null, List.of());
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", true, null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
 
@@ -363,7 +367,7 @@ class RegionWelcomeConfigServiceSaveTest {
             .mpCoverKey("mp-covers/old.jpg").build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, List.of());
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, null, List.of());
 
         var result = service.update(1L, form);
 
@@ -383,7 +387,7 @@ class RegionWelcomeConfigServiceSaveTest {
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
 
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "新文案", APPID, "pages/x", "新标题", true, null, List.of());
+            CITY, DISTRICT, "新文案", APPID, "pages/x", "新标题", true, null, null, List.of());
         var result = service.update(1L, form);
 
         assertFalse(result.mediaUploadFailed());
@@ -479,5 +483,111 @@ class RegionWelcomeConfigServiceSaveTest {
 
         assertFalse(service.reuploadCover(3L));
         verify(wecomApi, never()).uploadMediaImage(any(), any());
+    }
+
+    // ==================== 视频 ====================
+
+    @Test
+    @DisplayName("create — 非 mp4 视频拒绝")
+    void createRejectsNonMp4Video() {
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, true, null,
+            new MockMultipartFile("video", "a.avi", "video/x-msvideo", "v".getBytes()), List.of());
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
+        assertTrue(ex.getMessage().contains("mp4"));
+        verify(storage, never()).storeVideo(any(), any());
+    }
+
+    @Test
+    @DisplayName("create — 视频超过 10MB 拒绝")
+    void createRejectsOversizeVideo() {
+        byte[] big = new byte[(int) RegionWelcomeConfigService.VIDEO_MAX_BYTES + 1];
+        var form = new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, true, null,
+            new MockMultipartFile("video", "big.mp4", "video/mp4", big), List.of());
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
+        assertTrue(ex.getMessage().contains("10MB"));
+    }
+
+    @Test
+    @DisplayName("create — 视频存 OSS 并上传临时素材")
+    void createStoresAndUploadsVideo() {
+        when(storage.storeVideo(any(), eq("welcome-videos")))
+            .thenReturn(new FileStorageService.StoredFile("http://x/v.mp4", "welcome-videos/v.mp4"));
+        when(storage.readBytesByKey("welcome-videos/v.mp4")).thenReturn("vid".getBytes());
+        when(wecomApi.uploadMediaVideo(any(), any())).thenReturn("VMEDIA");
+
+        var result = service.create(new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, true, null, mp4("intro.mp4"), List.of()));
+
+        assertEquals("welcome-videos/v.mp4", result.config().getVideoKey());
+        assertEquals("VMEDIA", result.config().getVideoMediaId());
+        assertFalse(result.videoUploadFailed());
+    }
+
+    @Test
+    @DisplayName("create — 视频上传失败清 media 但保留 key")
+    void createVideoUploadFailureKeepsKey() {
+        when(storage.storeVideo(any(), any()))
+            .thenReturn(new FileStorageService.StoredFile("http://x/v.mp4", "welcome-videos/v.mp4"));
+        when(storage.readBytesByKey(any())).thenReturn("vid".getBytes());
+        when(wecomApi.uploadMediaVideo(any(), any())).thenThrow(new RuntimeException("boom"));
+
+        var result = service.create(new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, true, null, mp4("intro.mp4"), List.of()));
+
+        assertTrue(result.videoUploadFailed());
+        assertNull(result.config().getVideoMediaId());
+        assertEquals("welcome-videos/v.mp4", result.config().getVideoKey());
+    }
+
+    @Test
+    @DisplayName("update — 未重选视频保留原 key 与 media，不重传")
+    void updateWithoutNewVideoKeepsExisting() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT)
+            .videoKey("welcome-videos/old.mp4").videoMediaId("OLD")
+            .videoMediaUploadedAt(LocalDateTime.now().minusHours(1)).enabled(true).build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+
+        var result = service.update(1L, new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "新文案", null, null, null, true, null, null, List.of()));
+
+        verify(storage, never()).storeVideo(any(), any());
+        verify(wecomApi, never()).uploadMediaVideo(any(), any());
+        assertEquals("welcome-videos/old.mp4", result.config().getVideoKey());
+        assertEquals("OLD", result.config().getVideoMediaId());
+    }
+
+    @Test
+    @DisplayName("update — 换视频删旧 key 并重传")
+    void updateReplacesVideoDeletesOldKey() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT)
+            .videoKey("welcome-videos/old.mp4").enabled(true).build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+        when(storage.storeVideo(any(), eq("welcome-videos")))
+            .thenReturn(new FileStorageService.StoredFile("http://x/new.mp4", "welcome-videos/new.mp4"));
+        when(storage.readBytesByKey("welcome-videos/new.mp4")).thenReturn("vid".getBytes());
+        when(wecomApi.uploadMediaVideo(any(), any())).thenReturn("NEW");
+
+        var result = service.update(1L, new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, true, null, mp4("new.mp4"), List.of()));
+
+        verify(storage).deleteByKey("welcome-videos/old.mp4");
+        assertEquals("NEW", result.config().getVideoMediaId());
+    }
+
+    @Test
+    @DisplayName("delete — 删除视频 key")
+    void deleteRemovesVideoKey() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(2L).regionCity(CITY).regionDistrict(DISTRICT)
+            .videoKey("welcome-videos/v.mp4").enabled(true).build();
+        when(repo.findById(2L)).thenReturn(Optional.of(cfg));
+
+        service.delete(2L);
+
+        verify(storage).deleteByKey("welcome-videos/v.mp4");
     }
 }

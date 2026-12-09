@@ -122,7 +122,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("新增成功重定向列表并给已保存提示")
     void createRedirectsWithFlashMessage() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -140,7 +140,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("新增时城市/区县/标题/封面/启用正确绑定进 ConfigForm")
     void createBindsFormFieldsAndCover() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -173,7 +173,7 @@ class RegionWelcomeControllerRenderTest {
                 .schoolId("SCH-A").schoolName("A校")
                 .regionCity("佛山市").regionDistrict("禅城区").build()));
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
@@ -195,7 +195,7 @@ class RegionWelcomeControllerRenderTest {
         when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-B"))
             .thenReturn(Optional.of(School.builder().schoolId("SCH-B").schoolName("B校").build()));
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
@@ -255,7 +255,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("素材上传失败时提示重新上传封面")
     void mediaUploadFailedShowsWarning() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), true));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), true, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -296,7 +296,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("更新调用服务并带正确 id 与表单")
     void updateInvokesService() throws Exception {
         when(service.update(eq(7L), any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/7/update").with(csrf())
                 .param("regionCity", "佛山市")

@@ -47,6 +47,10 @@ public class RegionWelcomeConfigService {
     public static final long COVER_MAX_BYTES = 10L * 1024 * 1024;
     /** 允许的封面扩展名。 */
     public static final Set<String> ALLOWED_COVER_EXT = Set.of("jpg", "jpeg", "png");
+    /** 视频最大字节数（10MB）。 */
+    public static final long VIDEO_MAX_BYTES = 10L * 1024 * 1024;
+    /** 允许的视频扩展名。 */
+    public static final Set<String> ALLOWED_VIDEO_EXT = Set.of("mp4");
 
     /** 企微临时素材有效期（3 天）。 */
     public static final Duration MINIPROGRAM_MEDIA_TTL = Duration.ofDays(3);
@@ -54,6 +58,7 @@ public class RegionWelcomeConfigService {
     public static final Duration MEDIA_WARM_AGE = Duration.ofDays(2);
 
     private static final String COVER_DIR = "mp-covers";
+    private static final String VIDEO_DIR = "welcome-videos";
 
     /**
      * 素材新鲜度状态，供管理页以徽章展示。
@@ -92,11 +97,20 @@ public class RegionWelcomeConfigService {
      * @param mpTitle        小程序卡标题
      * @param enabled        启用开关，null 视为 true
      * @param cover          封面文件，可为空
+     * @param video          视频文件，可为空
      * @param schools        关联学校列表，空表示区县通用
      */
     public record ConfigForm(String regionCity, String regionDistrict, String welcomeText,
                              String mpAppid, String mpPage, String mpTitle, Boolean enabled,
-                             MultipartFile cover, List<SchoolRef> schools) {
+                             MultipartFile cover, MultipartFile video, List<SchoolRef> schools) {
+
+        /** 兼容无视频的旧调用（视频字段接入前使用），等价于 {@code video == null}。 */
+        public ConfigForm(String regionCity, String regionDistrict, String welcomeText,
+                          String mpAppid, String mpPage, String mpTitle, Boolean enabled,
+                          MultipartFile cover, List<SchoolRef> schools) {
+            this(regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled,
+                cover, null, schools);
+        }
     }
 
     /**
@@ -104,8 +118,10 @@ public class RegionWelcomeConfigService {
      *
      * @param config            已落库的配置
      * @param mediaUploadFailed 企微素材预上传是否失败
+     * @param videoUploadFailed 企微视频素材预上传是否失败
      */
-    public record SaveResult(RegionWelcomeConfig config, boolean mediaUploadFailed) {}
+    public record SaveResult(RegionWelcomeConfig config, boolean mediaUploadFailed,
+                             boolean videoUploadFailed) {}
 
     // ==================== 增删改查 ====================
 
@@ -131,11 +147,19 @@ public class RegionWelcomeConfigService {
             cfg.setMpCoverKey(image.key());
         }
 
+        boolean hasNewVideo = hasVideo(form.video());
+        if (hasNewVideo) {
+            FileStorageService.StoredFile video = storeVideo(form.video());
+            cfg.setVideoUrl(video.url());
+            cfg.setVideoKey(video.key());
+        }
+
         cfg = saveConfig(cfg);
         replaceSchools(cfg.getId(), form.schools());
 
         boolean mediaUploadFailed = hasNewCover && !uploadMedia(cfg);
-        return new SaveResult(cfg, mediaUploadFailed);
+        boolean videoUploadFailed = hasNewVideo && !uploadVideoMedia(cfg);
+        return new SaveResult(cfg, mediaUploadFailed, videoUploadFailed);
     }
 
     public SaveResult update(Long id, ConfigForm rawForm) {
@@ -154,6 +178,15 @@ public class RegionWelcomeConfigService {
             cfg.setMpCoverKey(image.key());
         }
 
+        boolean hasNewVideo = hasVideo(form.video());
+        String oldVideoKey = null;
+        if (hasNewVideo) {
+            FileStorageService.StoredFile video = storeVideo(form.video());
+            oldVideoKey = cfg.getVideoKey();
+            cfg.setVideoUrl(video.url());
+            cfg.setVideoKey(video.key());
+        }
+
         cfg.setRegionCity(form.regionCity());
         cfg.setRegionDistrict(form.regionDistrict());
         cfg.setWelcomeText(form.welcomeText());
@@ -170,15 +203,20 @@ public class RegionWelcomeConfigService {
         if (oldCoverKey != null) {
             fileStorageService.deleteByKey(oldCoverKey);
         }
+        if (hasNewVideo) {
+            fileStorageService.deleteByKey(oldVideoKey);
+        }
 
         boolean mediaUploadFailed = hasNewCover && !uploadMedia(cfg);
-        return new SaveResult(cfg, mediaUploadFailed);
+        boolean videoUploadFailed = hasNewVideo && !uploadVideoMedia(cfg);
+        return new SaveResult(cfg, mediaUploadFailed, videoUploadFailed);
     }
 
     public void delete(Long id) {
         RegionWelcomeConfig cfg = get(id);
         linkRepository.deleteByConfigId(id);
         fileStorageService.deleteByKey(cfg.getMpCoverKey());
+        fileStorageService.deleteByKey(cfg.getVideoKey());
         repository.delete(cfg);
     }
 
@@ -193,6 +231,19 @@ public class RegionWelcomeConfigService {
             return false;
         }
         return uploadMedia(cfg);
+    }
+
+    /**
+     * 仅重新上传当前视频素材，不改动其余字段。
+     *
+     * @return 无视频或上传失败返回 false，成功返回 true
+     */
+    public boolean reuploadVideo(Long id) {
+        RegionWelcomeConfig cfg = get(id);
+        if (!hasText(cfg.getVideoKey())) {
+            return false;
+        }
+        return uploadVideoMedia(cfg);
     }
 
     public List<RegionWelcomeConfig> findAll() {
@@ -436,6 +487,34 @@ public class RegionWelcomeConfigService {
         }
     }
 
+    /**
+     * 按当前视频 key 读取字节并上传企微视频临时素材；失败时清空 media 字段并落库，不抛异常。
+     *
+     * @return 上传成功返回 true
+     */
+    private boolean uploadVideoMedia(RegionWelcomeConfig cfg) {
+        byte[] bytes = fileStorageService.readBytesByKey(cfg.getVideoKey());
+        if (bytes == null) {
+            cfg.setVideoMediaId(null);
+            cfg.setVideoMediaUploadedAt(null);
+            repository.save(cfg);
+            return false;
+        }
+        try {
+            String mediaId = wecomApiClient.uploadMediaVideo(bytes, coverFilename(cfg.getVideoKey()));
+            cfg.setVideoMediaId(mediaId);
+            cfg.setVideoMediaUploadedAt(LocalDateTime.now());
+            repository.save(cfg);
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("视频素材上传失败，已清空 media 字段: key={}", cfg.getVideoKey(), e);
+            cfg.setVideoMediaId(null);
+            cfg.setVideoMediaUploadedAt(null);
+            repository.save(cfg);
+            return false;
+        }
+    }
+
     private RegionWelcomeConfig saveConfig(RegionWelcomeConfig cfg) {
         try {
             return repository.save(cfg);
@@ -469,6 +548,7 @@ public class RegionWelcomeConfigService {
         validateSchoolScope(null, form);
         validateText(form);
         validateCover(form.cover());
+        validateVideo(form.video());
         validateMiniProgramGroup(form, false, enabled);
     }
 
@@ -478,6 +558,7 @@ public class RegionWelcomeConfigService {
         validateSchoolScope(id, form);
         validateText(form);
         validateCover(form.cover());
+        validateVideo(form.video());
         validateMiniProgramGroup(form, hasText(existing.getMpCoverKey()), effectiveEnabled);
     }
 
@@ -559,6 +640,19 @@ public class RegionWelcomeConfigService {
         }
     }
 
+    private void validateVideo(MultipartFile video) {
+        if (!hasVideo(video)) {
+            return;
+        }
+        String ext = extractExtension(video.getOriginalFilename());
+        if (!ALLOWED_VIDEO_EXT.contains(ext)) {
+            throw new IllegalArgumentException("视频仅支持 mp4 格式");
+        }
+        if (video.getSize() > VIDEO_MAX_BYTES) {
+            throw new IllegalArgumentException("视频不能超过 10MB");
+        }
+    }
+
     // ==================== 工具 ====================
 
     private static ConfigForm normalize(ConfigForm form) {
@@ -571,6 +665,7 @@ public class RegionWelcomeConfigService {
             blankToNull(trim(form.mpTitle())),
             form.enabled(),
             form.cover(),
+            form.video(),
             normalizeSchools(form.schools())
         );
     }
@@ -602,6 +697,20 @@ public class RegionWelcomeConfigService {
 
     private static RegionWelcomeConfig firstOrNull(List<RegionWelcomeConfig> list) {
         return (list == null || list.isEmpty()) ? null : list.get(0);
+    }
+
+    private FileStorageService.StoredFile storeVideo(MultipartFile video) {
+        try {
+            FileStorageService.StoredFile stored = fileStorageService.storeVideo(video, VIDEO_DIR);
+            if (stored == null) {
+                throw new IllegalArgumentException("视频保存失败: 文件为空");
+            }
+            return stored;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("视频保存失败: " + e.getMessage(), e);
+        }
     }
 
     private FileStorageService.StoredImage storeCover(MultipartFile cover) {
@@ -652,5 +761,9 @@ public class RegionWelcomeConfigService {
 
     private static boolean hasCover(MultipartFile cover) {
         return cover != null && !cover.isEmpty();
+    }
+
+    private static boolean hasVideo(MultipartFile video) {
+        return video != null && !video.isEmpty();
     }
 }
