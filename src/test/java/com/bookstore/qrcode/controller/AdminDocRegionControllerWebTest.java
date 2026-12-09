@@ -110,6 +110,45 @@ class AdminDocRegionControllerWebTest {
     }
 
     @Test
+    @DisplayName("创建时传递欢迎语")
+    void 创建时传递欢迎语() throws Exception {
+        ArgumentCaptor<DocRegionConfigService.SaveForm> captor =
+            ArgumentCaptor.forClass(DocRegionConfigService.SaveForm.class);
+
+        mockMvc.perform(post("/admin/doc-regions/create").with(csrf())
+                .param("regionCity", "兰州市")
+                .param("regionDistrict", "城关区")
+                .param("templateId", "1")
+                .param("enabled", "true")
+                .param("welcomeText", "家长您好，请签署确认单"))
+            .andExpect(status().is3xxRedirection());
+
+        verify(regionService).create(captor.capture(), eq("admin"));
+        assertThat(captor.getValue().welcomeText()).isEqualTo("家长您好，请签署确认单");
+    }
+
+    @Test
+    @DisplayName("列表与编辑框渲染欢迎语")
+    void 渲染欢迎语() throws Exception {
+        DocTemplate template = DocTemplate.builder().id(1L).name("意向确认单").title("标题")
+            .schemaJson("{\"sections\":[]}").build();
+        DocRegionConfig config = DocRegionConfig.builder().id(1L)
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("家长您好，请签署确认单").variables("{}").build();
+        when(templateService.listAll()).thenReturn(List.of(template));
+        when(regionService.listAll()).thenReturn(List.of(config));
+        when(regionService.variablesOf(1L)).thenReturn(List.of());
+        when(regionService.parseVariables(config)).thenReturn(Map.of());
+        when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-regions"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("name=\"welcomeText\"")))
+            .andExpect(content().string(containsString("maxlength=\"500\"")))
+            .andExpect(content().string(containsString("家长您好，请签署确认单")));
+    }
+
+    @Test
     @DisplayName("学校电话筛选渲染缺失提示")
     void 学校电话筛选渲染() throws Exception {
         when(templateService.listAll()).thenReturn(List.of());

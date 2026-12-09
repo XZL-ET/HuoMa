@@ -117,11 +117,12 @@ public class AdminDocRegionController {
                          @RequestParam String regionDistrict,
                          @RequestParam Long templateId,
                          @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(defaultValue = "") String welcomeText,
                          HttpServletRequest request,
                          Authentication authentication,
                          RedirectAttributes redirect) {
         try {
-            regionService.create(form(regionCity, regionDistrict, templateId, enabled, request),
+            regionService.create(form(regionCity, regionDistrict, templateId, enabled, welcomeText, request),
                 operator(authentication));
             redirect.addFlashAttribute("message", "地区配置已创建");
         } catch (Exception e) {
@@ -137,11 +138,12 @@ public class AdminDocRegionController {
                          @RequestParam String regionDistrict,
                          @RequestParam Long templateId,
                          @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(defaultValue = "") String welcomeText,
                          HttpServletRequest request,
                          Authentication authentication,
                          RedirectAttributes redirect) {
         try {
-            regionService.update(id, form(regionCity, regionDistrict, templateId, enabled, request),
+            regionService.update(id, form(regionCity, regionDistrict, templateId, enabled, welcomeText, request),
                 operator(authentication));
             redirect.addFlashAttribute("message", "地区配置已更新");
         } catch (Exception e) {
@@ -300,7 +302,8 @@ public class AdminDocRegionController {
 
     /** 收集 {@code var_<key>} 文本/电话变量为保存表单。 */
     private static DocRegionConfigService.SaveForm form(String city, String district, Long templateId,
-                                                        boolean enabled, HttpServletRequest request) {
+                                                        boolean enabled, String welcomeText,
+                                                        HttpServletRequest request) {
         Map<String, String> textVars = new LinkedHashMap<>();
         Map<String, String[]> params = request.getParameterMap();
         if (params != null) {
@@ -313,7 +316,7 @@ public class AdminDocRegionController {
                 textVars.put(name.substring("var_".length()), entry.getValue()[0]);
             }
         }
-        return new DocRegionConfigService.SaveForm(city, district, templateId, enabled, null, textVars);
+        return new DocRegionConfigService.SaveForm(city, district, templateId, enabled, welcomeText, textVars);
     }
 
     private static String operator(Authentication authentication) {

@@ -36,6 +36,9 @@
                 <tr th:each="row : ${rows}">
                     <td>
                         <strong th:text="${row.config.regionCity + ' / ' + row.config.regionDistrict}"></strong>
+                        <div class="form-text" th:if="${row.config.welcomeText != null}"
+                             th:text="${'欢迎语：' + #strings.abbreviate(row.config.welcomeText, 20)}"></div>
+                        <div class="form-text" th:if="${row.config.welcomeText == null}">欢迎语：—（沿用继承链）</div>
                     </td>
                     <td th:text="${row.templateName != null ? row.templateName : '（模板不存在）'}"></td>
                     <td>
@@ -143,6 +146,12 @@
                         </div>
                     </div>
                     <div class="col-12">
+                        <label class="form-label">加好友欢迎语</label>
+                        <textarea name="welcomeText" class="form-control" rows="3" maxlength="500"
+                                  placeholder="留空则沿用现有欢迎语继承链"></textarea>
+                        <div class="form-text">命中文书地区时优先使用；支持 {{school_name}}、{{teacher_name}}；小程序卡不受影响。</div>
+                    </div>
+                    <div class="col-12">
                         <div class="var-inputs"></div>
                     </div>
                 </div>
@@ -200,6 +209,13 @@
                                        class="form-check-input" th:checked="${row.config.enabled}">
                                 <label class="form-check-label">启用该配置</label>
                             </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">加好友欢迎语</label>
+                            <textarea name="welcomeText" class="form-control" rows="3" maxlength="500"
+                                      placeholder="留空则沿用现有欢迎语继承链"
+                                      th:text="${row.config.welcomeText}"></textarea>
+                            <div class="form-text">命中文书地区时优先使用；支持 {{school_name}}、{{teacher_name}}；小程序卡不受影响。</div>
                         </div>
                         <div class="col-12">
                             <div class="var-inputs"></div>
