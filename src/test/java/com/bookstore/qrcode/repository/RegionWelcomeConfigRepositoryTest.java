@@ -108,6 +108,25 @@ class RegionWelcomeConfigRepositoryTest extends BaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("视频字段可持久化并读回")
+    void persistsVideoFields() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .regionCity("佛山市").regionDistrict("禅城区")
+            .videoKey("welcome-videos/v.mp4")
+            .videoUrl("http://x/v.mp4")
+            .videoMediaId("VMEDIA")
+            .videoMediaUploadedAt(java.time.LocalDateTime.of(2026, 12, 9, 10, 0))
+            .enabled(true).build();
+        RegionWelcomeConfig saved = repo.saveAndFlush(cfg);
+
+        RegionWelcomeConfig reloaded = repo.findById(saved.getId()).orElseThrow();
+        assertThat(reloaded.getVideoKey()).isEqualTo("welcome-videos/v.mp4");
+        assertThat(reloaded.getVideoMediaId()).isEqualTo("VMEDIA");
+        assertThat(reloaded.getVideoMediaUploadedAt())
+            .isEqualTo(java.time.LocalDateTime.of(2026, 12, 9, 10, 0));
+    }
+
+    @Test
     @DisplayName("列表查询按城市、区县升序返回，启用过滤独立")
     void orderedAndEnabledList() {
         saveConfig("珠海市", "香洲区", true);
