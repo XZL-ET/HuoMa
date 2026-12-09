@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout :: layout(title=(${template == null} ? '新建文书模板' : '编辑文书模板'), content=~{::main})}">
+      th:replace="~{layout :: layout(title=(${template == null or template.id == null} ? '新建文书模板' : '编辑文书模板'), content=~{::main})}">
 <main>
 <div class="card p-4">
-    <h5 class="mb-4" th:text="${template == null ? '📄 新建文书模板' : '📄 编辑文书模板'}"></h5>
+    <h5 class="mb-4" th:text="${template == null or template.id == null ? '📄 新建文书模板' : '📄 编辑文书模板'}"></h5>
 
     <form method="post"
-          th:action="${template == null ? '/admin/doc-templates/create' : '/admin/doc-templates/' + template.id + '/update'}"
+          th:action="${template == null or template.id == null ? '/admin/doc-templates/create' : '/admin/doc-templates/' + template.id + '/update'}"
           onsubmit="return prepareSubmit()">
 
         <!-- 基础信息 -->

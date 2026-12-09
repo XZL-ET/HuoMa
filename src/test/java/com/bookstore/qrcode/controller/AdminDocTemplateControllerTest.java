@@ -19,8 +19,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
@@ -84,6 +88,60 @@ class AdminDocTemplateControllerTest {
             .andExpect(content().string(containsString("家长填写项")))
             .andExpect(content().string(containsString("标准字段（学校/年级/班级）")))
             .andExpect(content().string(containsString("按年级区分")));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("更新校验失败停留在编辑页并回填提交内容")
+    void 更新校验失败停留编辑页() throws Exception {
+        doThrow(new IllegalArgumentException(
+            "按年级的文件链接需要必填的标准年级字段（name=grade, input=standard, required=true）"))
+            .when(templateService).update(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any());
+        when(templateService.listAll()).thenReturn(List.of());
+        when(tagService.listWecomGroupNames()).thenReturn(List.of());
+
+        mockMvc.perform(post("/admin/doc-templates/1/update").with(csrf())
+                .param("name", "意向确认单")
+                .param("title", "教辅材料自愿购买确认书")
+                .param("schemaJson", SCHEMA)
+                .param("subtitle", "2026 秋季")
+                .param("footerText", "甘肃省新华书店"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("admin/doc-template-edit"))
+            .andExpect(model().attribute("error", containsString("按年级的文件链接需要必填的标准年级字段")))
+            .andExpect(model().attribute("schemaJson", SCHEMA))
+            .andExpect(content().string(containsString("按年级的文件链接需要必填的标准年级字段")))
+            .andExpect(content().string(containsString("/admin/doc-templates/1/update")))
+            .andExpect(content().string(containsString("编辑文书模板")))
+            .andExpect(content().string(containsString("教辅材料自愿购买确认书")))
+            .andExpect(content().string(containsString("2026 秋季")));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("新建校验失败停留在构建器并回填提交内容")
+    void 新建校验失败停留构建器() throws Exception {
+        doThrow(new IllegalArgumentException("模板缺少学生姓名文本字段 studentName（input=text）"))
+            .when(templateService).create(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any());
+        when(templateService.listAll()).thenReturn(List.of());
+        when(tagService.listWecomGroupNames()).thenReturn(List.of());
+
+        mockMvc.perform(post("/admin/doc-templates/create").with(csrf())
+                .param("name", "意向确认单")
+                .param("title", "教辅材料自愿购买确认书")
+                .param("schemaJson", SCHEMA)
+                .param("subtitle", "2026 秋季"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("admin/doc-template-edit"))
+            .andExpect(model().attribute("error", containsString("studentName")))
+            .andExpect(model().attribute("schemaJson", SCHEMA))
+            .andExpect(content().string(containsString("模板缺少学生姓名文本字段")))
+            .andExpect(content().string(containsString("/admin/doc-templates/create")))
+            .andExpect(content().string(containsString("新建文书模板")))
+            .andExpect(content().string(containsString("教辅材料自愿购买确认书")))
+            .andExpect(content().string(containsString("2026 秋季")));
     }
 
     @Test

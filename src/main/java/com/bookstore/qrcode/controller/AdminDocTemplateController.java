@@ -59,16 +59,20 @@ public class AdminDocTemplateController {
                          @RequestParam String schemaJson,
                          @RequestParam(required = false) String footerText,
                          Authentication authentication,
+                         Model model,
                          RedirectAttributes redirect) {
         try {
             templateService.create(name, description, title, subtitle, cardTitle, cardDesc, cardPicUrl,
                 schemaJson, footerText, operator(authentication));
             redirect.addFlashAttribute("message", "文书模板创建成功");
+            return "redirect:/admin/doc-templates";
         } catch (Exception e) {
             log.warn("创建文书模板失败", e);
-            redirect.addFlashAttribute("error", messageOf(e));
+            model.addAttribute("error", messageOf(e));
+            populateEditor(model, draft(null, name, description, title, subtitle, cardTitle, cardDesc,
+                cardPicUrl, schemaJson, footerText));
+            return "admin/doc-template-edit";
         }
-        return "redirect:/admin/doc-templates";
     }
 
     @GetMapping("/{id}/edit")
@@ -89,16 +93,20 @@ public class AdminDocTemplateController {
                          @RequestParam String schemaJson,
                          @RequestParam(required = false) String footerText,
                          Authentication authentication,
+                         Model model,
                          RedirectAttributes redirect) {
         try {
             templateService.update(id, name, description, title, subtitle, cardTitle, cardDesc, cardPicUrl,
                 schemaJson, footerText, operator(authentication));
             redirect.addFlashAttribute("message", "文书模板已更新");
+            return "redirect:/admin/doc-templates";
         } catch (Exception e) {
             log.warn("更新文书模板失败: id={}", id, e);
-            redirect.addFlashAttribute("error", messageOf(e));
+            model.addAttribute("error", messageOf(e));
+            populateEditor(model, draft(id, name, description, title, subtitle, cardTitle, cardDesc,
+                cardPicUrl, schemaJson, footerText));
+            return "admin/doc-template-edit";
         }
-        return "redirect:/admin/doc-templates";
     }
 
     @PostMapping("/{id}/delete")
@@ -137,6 +145,17 @@ public class AdminDocTemplateController {
             log.warn("序列化文书模板列表失败", e);
             return "[]";
         }
+    }
+
+    /** 保存校验失败时按刚提交的内容回填编辑器，用户无需重新编排。id 为 null 表示新建。 */
+    private static DocTemplate draft(Long id, String name, String description, String title, String subtitle,
+                                     String cardTitle, String cardDesc, String cardPicUrl,
+                                     String schemaJson, String footerText) {
+        return DocTemplate.builder()
+            .id(id).name(name).description(description).title(title).subtitle(subtitle)
+            .cardTitle(cardTitle).cardDesc(cardDesc).cardPicUrl(cardPicUrl)
+            .schemaJson(schemaJson).footerText(footerText)
+            .build();
     }
 
     private static String operator(Authentication authentication) {

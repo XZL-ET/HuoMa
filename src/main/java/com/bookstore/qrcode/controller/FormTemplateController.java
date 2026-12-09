@@ -1,5 +1,6 @@
 package com.bookstore.qrcode.controller;
 
+import com.bookstore.qrcode.entity.FormTemplate;
 import com.bookstore.qrcode.entity.SystemConfig;
 import com.bookstore.qrcode.repository.SystemConfigRepository;
 import com.bookstore.qrcode.service.FileStorageService;
@@ -76,19 +77,28 @@ public class FormTemplateController {
                          @RequestParam(required = false) String cardTitle,
                          @RequestParam(required = false) String cardDesc,
                          @RequestParam(required = false) MultipartFile cardPicFile,
+                         @RequestParam(required = false) String existingCardPicUrl,
                          @RequestParam String fields,
                          @RequestParam String tagMapping,
                          @RequestParam(required = false) String remarkTemplate,
+                         Model model,
                          RedirectAttributes redirect) {
+        String cardPicUrl = null;
         try {
-            String cardPicUrl = fileStorageService.store(cardPicFile, "card-pics");
+            String newPicUrl = fileStorageService.store(cardPicFile, "card-pics");
+            cardPicUrl = newPicUrl != null ? newPicUrl : existingCardPicUrl;
             templateService.create(name, description, subtitle, cardTitle, cardDesc, cardPicUrl,
                 fields, tagMapping, remarkTemplate);
             redirect.addFlashAttribute("message", "模板创建成功");
+            return "redirect:/admin/form-templates";
         } catch (Exception e) {
-            redirect.addFlashAttribute("error", e.getMessage());
+            log.warn("创建表单模板失败", e);
+            cardPicUrl = cardPicUrl != null ? cardPicUrl : existingCardPicUrl;
+            model.addAttribute("error", e.getMessage());
+            model.addAttribute("template", draft(null, name, description, subtitle, cardTitle, cardDesc,
+                cardPicUrl, fields, tagMapping, remarkTemplate));
+            return "admin/form-template-edit";
         }
-        return "redirect:/admin/form-templates";
     }
 
     @GetMapping("/{id}/edit")
@@ -108,18 +118,25 @@ public class FormTemplateController {
                          @RequestParam String fields,
                          @RequestParam String tagMapping,
                          @RequestParam(required = false) String remarkTemplate,
+                         Model model,
                          RedirectAttributes redirect) {
+        String cardPicUrl = null;
         try {
             String newPicUrl = fileStorageService.store(cardPicFile, "card-pics");
             // 新上传的图片优先；未上传则保留原有图片
-            String cardPicUrl = (newPicUrl != null) ? newPicUrl : existingCardPicUrl;
+            cardPicUrl = (newPicUrl != null) ? newPicUrl : existingCardPicUrl;
             templateService.update(id, name, description, subtitle, cardTitle, cardDesc, cardPicUrl,
                 fields, tagMapping, remarkTemplate);
             redirect.addFlashAttribute("message", "模板已更新");
+            return "redirect:/admin/form-templates";
         } catch (Exception e) {
-            redirect.addFlashAttribute("error", e.getMessage());
+            log.warn("更新表单模板失败: id={}", id, e);
+            cardPicUrl = cardPicUrl != null ? cardPicUrl : existingCardPicUrl;
+            model.addAttribute("error", e.getMessage());
+            model.addAttribute("template", draft(id, name, description, subtitle, cardTitle, cardDesc,
+                cardPicUrl, fields, tagMapping, remarkTemplate));
+            return "admin/form-template-edit";
         }
-        return "redirect:/admin/form-templates";
     }
 
     @PostMapping("/{id}/delete")
@@ -196,5 +213,16 @@ public class FormTemplateController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("groups", tagService.listWecomGroupNames());
         return result;
+    }
+
+    /** 保存校验失败时按刚提交的内容回填编辑器，用户无需重新编排。id 为 null 表示新建。 */
+    private static FormTemplate draft(Long id, String name, String description, String subtitle,
+                                      String cardTitle, String cardDesc, String cardPicUrl,
+                                      String fields, String tagMapping, String remarkTemplate) {
+        return FormTemplate.builder()
+            .id(id).name(name).description(description).subtitle(subtitle)
+            .cardTitle(cardTitle).cardDesc(cardDesc).cardPicUrl(cardPicUrl)
+            .fields(fields).tagMapping(tagMapping).remarkTemplate(remarkTemplate)
+            .build();
     }
 }
