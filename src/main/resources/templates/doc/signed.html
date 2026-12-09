@@ -42,6 +42,10 @@
                     <td th:text="${studentName != null and !studentName.isEmpty() ? studentName : '—'}">—</td>
                 </tr>
                 <tr>
+                    <th>家长姓名</th>
+                    <td th:text="${parentName != null and !parentName.isEmpty() ? parentName : '—'}">—</td>
+                </tr>
+                <tr>
                     <th>学校</th>
                     <td th:text="${schoolName != null and !schoolName.isEmpty() ? schoolName : '—'}">—</td>
                 </tr>
@@ -62,6 +66,8 @@
 
             <a class="btn btn-primary w-100" th:unless="${voided}" th:href="${fileUrl}"
                target="_blank" rel="noopener">查看/下载确认单</a>
+            <a class="btn btn-outline-primary w-100 mt-2" th:if="${!voided and addUrl != null}"
+               th:href="${addUrl}">为另一位学生签署</a>
             <a class="btn btn-primary w-100" th:if="${voided and reSignUrl != null}" th:href="${reSignUrl}">
                 重新签署
             </a>

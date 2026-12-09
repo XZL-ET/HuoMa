@@ -247,12 +247,19 @@ public class DocController {
         model.addAttribute("voided", voided);
         model.addAttribute("title", snapshotTitle(submission));
         model.addAttribute("studentName", fieldValue(submission.getFieldData(), "studentName"));
+        model.addAttribute("parentName", fieldValue(submission.getFieldData(), "parentName"));
         model.addAttribute("schoolName", submission.getSchoolName());
         model.addAttribute("grade", submission.getGrade());
         model.addAttribute("className", submission.getClassName());
         model.addAttribute("submittedAtText", submission.getSubmittedAt() == null
             ? "" : SIGNED_AT_FORMAT.format(submission.getSubmittedAt()));
         model.addAttribute("fileUrl", "/doc/signed/" + token + "/file");
+
+        if (!voided && submission.getCustomerId() != null && submission.getQrCodeId() != null) {
+            String sig = linkSigner.sign(submission.getQrCodeId(), submission.getCustomerId());
+            model.addAttribute("addUrl", addStudentUrl(
+                submission.getQrCodeId(), submission.getCustomerId(), sig));
+        }
 
         if (voided && submission.getCustomerId() != null && submission.getQrCodeId() != null) {
             List<DocSubmission> valid = submissionRepo

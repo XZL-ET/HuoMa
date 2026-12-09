@@ -22,6 +22,12 @@
         .phone-row { background:#f7f9fb; border:1px solid #eef0f3; border-radius:8px; padding:6px 10px; font-size:0.82rem; color:#555; }
         .org-footer { text-align: center; padding: 10px 12px 16px; color: #999; font-size: 0.7rem; line-height: 1.6; }
         .org-footer a { color: #2980b9; text-decoration: none; }
+        .field-error { display:none; color:#dc2626; font-size:0.78rem; margin-top:4px; }
+        .field-error.show { display:block; }
+        .form-control.is-invalid, .form-select.is-invalid { border-color:#dc2626; }
+        .signature-canvas.sign-invalid { border-color:#dc2626 !important; background:#fff7f7 !important; }
+        .sign-placeholder { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+            color:#9ca3af; font-size:13px; pointer-events:none; user-select:none; }
     </style>
 </head>
 <body>
@@ -39,7 +45,7 @@
             <div id="docData" hidden
                  th:attr="data-schema=${schemaJson},data-region-vars=${regionVarsJson},data-locked-info=${lockedSchoolInfoJson},data-school-mode=${schoolMode}"></div>
 
-            <form id="docForm">
+            <form id="docForm" novalidate>
                 <input type="hidden" id="qrCodeId" th:value="${qrCodeId}">
                 <input type="hidden" id="customerId" th:value="${customerId}">
                 <input type="hidden" id="sig" th:value="${sig}">
@@ -77,6 +83,7 @@
                         </div>
                     </div>
 
+                    <div class="field-error" id="errSchool">请选择学校</div>
                     <div class="phone-row mt-2">
                         监督电话：<span id="supervisionPhone"
                             th:text="${lockedSupervisionPhone != null and !lockedSupervisionPhone.isEmpty() ? lockedSupervisionPhone : '—'}">—</span>
@@ -129,6 +136,7 @@
         p.textContent = String(text);
         parent.appendChild(p);
     }
+    function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
     // ===== schema 渲染 =====
     function renderSchema() {
@@ -254,6 +262,9 @@
         wrap.appendChild(cb);
         wrap.appendChild(span);
         parent.appendChild(wrap);
+        var consentError = el('div', 'field-error');
+        consentError.setAttribute('data-error-for', key);
+        parent.appendChild(consentError);
     }
 
     function renderDate(parent, block, s, b) {
@@ -270,8 +281,10 @@
             wrap.appendChild(inp);
             parent.appendChild(wrap);
         } else {
+            var now = new Date();
             var line = el('div', 'small text-muted mb-2');
-            line.textContent = (block.label || '日期') + '：' + new Date().toLocaleDateString('zh-CN');
+            line.textContent = (block.label || '日期') + '：' + now.getFullYear() + '年'
+                + pad2(now.getMonth() + 1) + '月' + pad2(now.getDate()) + '日';
             parent.appendChild(line);
         }
     }
@@ -331,6 +344,9 @@
             inp.required = !!block.required;
             wrap.appendChild(inp);
         }
+        var fieldError = el('div', 'field-error');
+        fieldError.setAttribute('data-error-for', name);
+        wrap.appendChild(fieldError);
         parent.appendChild(wrap);
     }
 
@@ -339,27 +355,44 @@
         var wrap = el('div', 'mb-3');
         var label = el('div', 'form-label');
         label.textContent = (block.label || '签名') + (block.required ? ' *' : '');
+        var box = el('div');
+        box.style.cssText = 'position:relative;';
         var canvas = el('canvas');
         canvas.className = 'signature-canvas';
         canvas.style.cssText = 'width:100%;height:160px;border:1px dashed #adb5bd;border-radius:8px;'
             + 'background:#fff;touch-action:none;display:block;';
-        var hint = el('div', 'text-muted small mt-1');
-        hint.textContent = '请在框内手写签名';
+        var placeholder = el('div', 'sign-placeholder');
+        placeholder.textContent = '请在此处手写签名';
+        box.appendChild(canvas);
+        box.appendChild(placeholder);
+        var fieldError = el('div', 'field-error');
+        fieldError.setAttribute('data-error-for', 'signature');
         var clearBtn = el('button', 'btn btn-sm btn-outline-secondary mt-1');
         clearBtn.type = 'button';
         clearBtn.textContent = '清除重写';
         wrap.appendChild(label);
-        wrap.appendChild(canvas);
-        wrap.appendChild(hint);
+        wrap.appendChild(box);
+        wrap.appendChild(fieldError);
         wrap.appendChild(clearBtn);
         parent.appendChild(wrap);
-        setupSignature(canvas, clearBtn, !!block.required);
+        setupSignature(canvas, clearBtn, !!block.required, placeholder, fieldError);
     }
 
-    function setupSignature(canvas, clearBtn, required) {
+    function setupSignature(canvas, clearBtn, required, placeholder, fieldError) {
         var ctx = canvas.getContext('2d');
         var drawing = false;
         var drawn = false;
+
+        function markSigned() {
+            if (placeholder) placeholder.style.display = 'none';
+            canvas.classList.remove('sign-invalid');
+            if (fieldError) fieldError.classList.remove('show');
+        }
+
+        function resetSignState() {
+            if (placeholder) placeholder.style.display = '';
+            canvas.classList.remove('sign-invalid');
+        }
 
         function scale() {
             var ratio = window.devicePixelRatio || 1;
@@ -384,15 +417,17 @@
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.restore();
             drawn = false;
+            resetSignState();
         }
 
         scale();
         // 屏幕旋转/尺寸变化时重置画板（避免拉伸失真）
-        window.addEventListener('resize', function () { scale(); drawn = false; });
+        window.addEventListener('resize', function () { scale(); drawn = false; resetSignState(); });
 
         canvas.addEventListener('pointerdown', function (e) {
             drawing = true;
             drawn = true;
+            markSigned();
             if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
             var p = pos(e);
             ctx.beginPath();
@@ -414,7 +449,10 @@
         signatureState = {
             canvas: canvas,
             required: required,
-            isDrawn: function () { return drawn; }
+            errorEl: fieldError,
+            isDrawn: function () { return drawn; },
+            showInvalid: function () { canvas.classList.add('sign-invalid'); },
+            resetInvalid: function () { canvas.classList.remove('sign-invalid'); }
         };
     }
 
@@ -563,13 +601,33 @@
         return { schoolId: '', schoolName: '' };
     }
 
+    // 逐字段错误：清除全部标记 / 就地标红提示并滚动定位
+    function clearFieldErrors() {
+        document.querySelectorAll('.field-error').forEach(function (n) { n.classList.remove('show'); });
+        document.querySelectorAll('.is-invalid').forEach(function (n) { n.classList.remove('is-invalid'); });
+        if (signatureState && signatureState.resetInvalid) signatureState.resetInvalid();
+    }
+
+    function showFieldError(targetEl, errorEl, message) {
+        if (errorEl) { errorEl.textContent = message; errorEl.classList.add('show'); }
+        if (targetEl) targetEl.classList.add('is-invalid');
+        var scrollTarget = targetEl || errorEl;
+        if (scrollTarget && scrollTarget.scrollIntoView) {
+            scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+
     document.getElementById('docForm').addEventListener('submit', function (e) {
         e.preventDefault();
         var msg = document.getElementById('submitMsg');
         msg.style.display = 'none';
+        clearFieldErrors();
 
         var school = collectSchool();
-        if (!school) { showError('请选择学校'); return; }
+        if (!school) {
+            showFieldError(null, document.getElementById('errSchool'), '请选择学校');
+            return;
+        }
 
         var fieldData = {};
         document.querySelectorAll('[data-field]').forEach(function (inp) {
@@ -584,17 +642,50 @@
             }
         });
 
-        // 多选必填校验
-        var missing = null;
-        (schema.sections || []).forEach(function (section) {
-            (section.blocks || []).forEach(function (block) {
-                if (block && block.type === 'field' && block.input === 'multiselect'
-                    && block.required && (!fieldData[block.name] || !fieldData[block.name].length)) {
-                    missing = '请选择' + (block.label || block.name);
+        var errorEls = {};
+        document.querySelectorAll('[data-error-for]').forEach(function (n) {
+            errorEls[n.getAttribute('data-error-for')] = n;
+        });
+        var fieldEls = {};
+        document.querySelectorAll('[data-field]').forEach(function (n) {
+            var key = n.getAttribute('data-field');
+            if (!fieldEls[key]) fieldEls[key] = n;
+        });
+
+        // 按 schema 顺序逐字段校验，首个出错字段就地提示（手机号前端校验格式）
+        var invalid = null;
+        (schema.sections || []).some(function (section) {
+            return (section.blocks || []).some(function (block) {
+                if (!block || block.type !== 'field') return false;
+                var name = block.name || '';
+                if (block.input === 'standard' && name === 'school') return false;
+                var label = block.label || name;
+                if (block.input === 'multiselect') {
+                    if (block.required && (!fieldData[name] || !fieldData[name].length)) {
+                        invalid = { el: fieldEls[name], err: errorEls[name], text: '请选择' + label };
+                        return true;
+                    }
+                    return false;
                 }
+                var value = fieldData[name] == null ? '' : String(fieldData[name]).trim();
+                if (block.required && !value) {
+                    invalid = {
+                        el: fieldEls[name], err: errorEls[name],
+                        text: (block.input === 'select' ? '请选择' : '请填写') + label
+                    };
+                    return true;
+                }
+                if (block.input === 'phone' && value && !/^1\d{10}$/.test(value)) {
+                    invalid = { el: fieldEls[name], err: errorEls[name], text: '请填写正确的 11 位手机号' };
+                    return true;
+                }
+                return false;
             });
         });
-        if (missing) { showError(missing); return; }
+        if (invalid) {
+            showFieldError(invalid.el, invalid.err, invalid.text);
+            return;
+        }
 
         // 同意勾选
         var consent = {};
@@ -606,12 +697,21 @@
                 consentMissing = true;
             }
         });
-        if (consentMissing) { showError('请勾选同意项'); return; }
+        if (consentMissing) {
+            var firstMissing = document.querySelector('[data-consent-required="1"]:not(:checked)');
+            var missingKey = firstMissing ? firstMissing.getAttribute('data-consent') : '';
+            showFieldError(firstMissing, errorEls[missingKey], '请勾选同意项');
+            return;
+        }
 
         // 签字
         var signatureDataUrl = '';
         if (signatureState) {
-            if (signatureState.required && !signatureState.isDrawn()) { showError('请签名'); return; }
+            if (signatureState.required && !signatureState.isDrawn()) {
+                if (signatureState.showInvalid) signatureState.showInvalid();
+                showFieldError(null, signatureState.errorEl, '请手写签名后再提交');
+                return;
+            }
             if (signatureState.isDrawn()) {
                 signatureDataUrl = signatureState.canvas.toDataURL('image/png');
             }

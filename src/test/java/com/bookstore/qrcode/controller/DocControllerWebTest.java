@@ -164,7 +164,11 @@ class DocControllerWebTest {
             .andExpect(view().name("doc/fill"))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("城关一小")))
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("0931-1")));
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("0931-1")))
+            // 交由脚本做逐字段校验，禁用浏览器原生气泡
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("novalidate")))
+            // 签名画板占位提示
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("请在此处手写签名")));
     }
 
     @Test
@@ -246,6 +250,35 @@ class DocControllerWebTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("张三")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("查看/下载确认单")));
+    }
+
+    @Test
+    @DisplayName("成稿页显示家长姓名")
+    void 成稿页显示家长姓名() throws Exception {
+        DocSubmission submission = submission(11L, "张三", "tok");
+        submission.setFieldData("{\"studentName\":\"张三\",\"parentName\":\"王五\"}");
+        when(submissionRepo.findByViewToken("tok")).thenReturn(Optional.of(submission));
+        when(linkSigner.sign(1L, 2L)).thenReturn("sig2");
+
+        mockMvc.perform(get("/doc/signed/tok"))
+            .andExpect(status().isOk())
+            .andExpect(model().attribute("parentName", "王五"))
+            .andExpect(content().string(containsString("家长姓名")))
+            .andExpect(content().string(containsString("王五")));
+    }
+
+    @Test
+    @DisplayName("有效成稿页带「为另一位学生签署」入口")
+    void 成稿页带加签入口() throws Exception {
+        when(submissionRepo.findByViewToken("tok"))
+            .thenReturn(Optional.of(submission(11L, "张三", "tok")));
+        when(linkSigner.sign(1L, 2L)).thenReturn("sig2");
+
+        mockMvc.perform(get("/doc/signed/tok"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("doc/signed"))
+            .andExpect(model().attribute("addUrl", "/doc/1?c=2&sig=sig2&add=1"))
+            .andExpect(content().string(containsString("为另一位学生签署")));
     }
 
     @Test
