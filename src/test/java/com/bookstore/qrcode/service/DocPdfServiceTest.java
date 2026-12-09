@@ -108,6 +108,26 @@ class DocPdfServiceTest {
     }
 
     @Test
+    void 无签字图时签字行右对齐() throws Exception {
+        DocSchema schema = parser.parse(SCHEMA_JSON);
+        parser.validate(schema);
+        DocPdfService.DocPdfContext ctx = new DocPdfService.DocPdfContext(
+            "确认书", null, null, schema,
+            Map.of("studentName", "张三"),
+            Map.of("policy_text", "x", "bureau_supervision_phone", "1"),
+            "兰州一中", "七年级", "2班", "0931-1", null,
+            LocalDateTime.of(2026, 12, 9, 10, 0));
+
+        byte[] pdf = service.render(ctx);
+        FirstCharXOf probe = new FirstCharXOf("家长确认签字");
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            probe.getText(doc);
+        }
+        assertThat(probe.x).as("签字行首字横坐标").isNotNull();
+        assertThat(probe.x).as("无签字图时签字应右对齐").isGreaterThan(300.0);
+    }
+
+    @Test
     void 追加目录图片另起新页() throws Exception {
         byte[] base = service.render(ctxWithName("张三"));
         int basePages = pageCount(base);
@@ -203,6 +223,24 @@ class DocPdfServiceTest {
     private static String extract(byte[] pdf) throws IOException {
         try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
             return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    /** 记录首个包含指定文本的行其首字符横坐标，用于断言左/右对齐。 */
+    private static final class FirstCharXOf extends PDFTextStripper {
+        private final String needle;
+        private Double x;
+
+        FirstCharXOf(String needle) throws IOException {
+            this.needle = needle;
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> positions) throws IOException {
+            if (x == null && !positions.isEmpty() && text.contains(needle)) {
+                x = (double) positions.get(0).getXDirAdj();
+            }
+            super.writeString(text, positions);
         }
     }
 

@@ -480,8 +480,10 @@ public class DocPdfService {
     private void appendSignature(StringBuilder body, DocPdfContext ctx, Block block) {
         byte[] png = ctx.signaturePng();
         if (png == null || png.length == 0) {
-            body.append("<p>").append(labelSpan(block.label()))
-                .append("<span class=\"value\">—</span></p>");
+            // 与有签字图时一致右对齐，而非落到正文左栏。
+            body.append("<div class=\"signature\">")
+                .append(labelSpan(block.label()))
+                .append("<span class=\"value\">—</span></div>");
             return;
         }
         String dataUri = "data:image/png;base64," + Base64.getEncoder().encodeToString(png);
