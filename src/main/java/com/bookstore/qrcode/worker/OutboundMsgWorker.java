@@ -2,6 +2,7 @@ package com.bookstore.qrcode.worker;
 
 import com.bookstore.qrcode.config.RedisConfig;
 import com.bookstore.qrcode.service.AlertService;
+import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocRoutingService;
 import com.bookstore.qrcode.service.MessageGuardService;
 import com.bookstore.qrcode.service.MessageGuardService.ErrorAction;
@@ -77,6 +78,7 @@ public class OutboundMsgWorker {
     private final SchoolRepository schoolRepo;
     private final AlertService alertService;
     private final RegionWelcomeConfigService regionWelcomeService;
+    private final DocRegionConfigService docRegionConfigService;
     private final DocRoutingService docRoutingService;
 
     private volatile boolean running = true;
@@ -271,6 +273,14 @@ public class OutboundMsgWorker {
             }
         }
         Map<String, Object> mpAttach = regionCfg == null ? null : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
+
+        // 文书地区覆盖：命中文书地区且配置了欢迎语时优先于地区欢迎语
+        if (qrCodeId != null && regionCity != null && regionDistrict != null) {
+            DocRegionConfig docCfg = docRegionConfigService.findEnabled(regionCity, regionDistrict).orElse(null);
+            if (docCfg != null && !isBlank(docCfg.getWelcomeText())) {
+                welcomeText = docCfg.getWelcomeText();
+            }
+        }
 
         // Template variable replacement
         String teacherName = "";

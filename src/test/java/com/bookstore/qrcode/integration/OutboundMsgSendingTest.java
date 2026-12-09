@@ -50,6 +50,8 @@ class OutboundMsgSendingTest extends BaseIntegrationTest {
     @Autowired private FormTemplateRepository formTemplateRepo;
     @Autowired private QrCodeGroupRepository groupRepo;
     @Autowired private CustomerRepository customerRepo;
+    @Autowired private DocRegionConfigRepository docRegionRepo;
+    @Autowired private RegionWelcomeConfigRepository regionWelcomeRepo;
     @Autowired private ObjectMapper objectMapper;
 
     private Method processEventMethod;
@@ -64,6 +66,8 @@ class OutboundMsgSendingTest extends BaseIntegrationTest {
         formTemplateRepo.deleteAll();
         groupRepo.deleteAll();
         customerRepo.deleteAll();
+        docRegionRepo.deleteAll();
+        regionWelcomeRepo.deleteAll();
 
         // 重置 mock 调用记录（WecomApiMockConfig 是单例 mock，跨测试共享）
         reset(wecomApi);
@@ -277,6 +281,76 @@ class OutboundMsgSendingTest extends BaseIntegrationTest {
             eq("agent1"), eq("wm-ext-007"),
             anyString(), anyString(),
             contains("/form/" + qr.getId()), anyString());
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 文书地区欢迎语覆盖
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("文书地区欢迎语覆盖地区欢迎语")
+    void 文书欢迎语优先() throws Exception {
+        regionWelcomeRepo.save(RegionWelcomeConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区")
+            .welcomeText("地区欢迎语").enabled(true).build());
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("文书欢迎语").build());
+        QrCode qr = createQrCode("测试学校", "SCH-009", "活码欢迎语", null);
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-009", "agent1", qr.getId(), "108", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-009"), eq("文书欢迎语"));
+    }
+
+    @Test
+    @DisplayName("文书欢迎语空白时回退地区欢迎语")
+    void 文书欢迎语空白回退() throws Exception {
+        regionWelcomeRepo.save(RegionWelcomeConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区")
+            .welcomeText("地区欢迎语").enabled(true).build());
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("   ").build());
+        QrCode qr = createQrCode("测试学校", "SCH-010", null, null);
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-010", "agent1", qr.getId(), "109", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-010"), eq("地区欢迎语"));
+    }
+
+    @Test
+    @DisplayName("停用的文书配置不覆盖欢迎语")
+    void 停用文书配置不覆盖() throws Exception {
+        regionWelcomeRepo.save(RegionWelcomeConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区")
+            .welcomeText("地区欢迎语").enabled(true).build());
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(false)
+            .welcomeText("文书欢迎语").build());
+        QrCode qr = createQrCode("测试学校", "SCH-011", null, null);
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-011", "agent1", qr.getId(), "110", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-011"), eq("地区欢迎语"));
+    }
+
+    @Test
+    @DisplayName("文书欢迎语中的学校名变量被替换")
+    void 文书欢迎语变量替换() throws Exception {
+        docRegionRepo.save(DocRegionConfig.builder()
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("{{school_name}}家长您好，请签署确认单").build());
+        QrCode qr = createQrCode("兰州市第一小学", "SCH-012", null, null);
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-012", "agent1", qr.getId(), "111", null));
+
+        verify(wecomApi).sendMessage(eq("agent1"), eq("wm-ext-012"),
+            eq("兰州市第一小学家长您好，请签署确认单"));
     }
 
     // ═══════════════════════════════════════════════════════════════
