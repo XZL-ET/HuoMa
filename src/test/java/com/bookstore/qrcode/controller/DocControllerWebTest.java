@@ -173,7 +173,11 @@ class DocControllerWebTest {
             // 手机卡片布局与自定义按钮/签字画板
             .andExpect(content().string(org.hamcrest.Matchers.containsString("org-panel")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("sign-wrap")))
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("submit-btn")));
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("submit-btn")))
+            // 教辅目录图片全屏预览浮层
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("id=\"catalogViewer\"")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("catalog-viewer")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("showCatalogViewer")));
     }
 
     @Test

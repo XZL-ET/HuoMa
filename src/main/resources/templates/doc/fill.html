@@ -90,6 +90,15 @@
         .org-footer { text-align:center; color:#9ca3af; font-size:11px; line-height:1.7; padding:18px 8px 6px; }
         .org-footer strong { color:#6b7280; font-size:12px; }
         .org-footer a { color:#9ca3af; text-decoration:none; }
+
+        .catalog-viewer { display:none; position:fixed; inset:0; z-index:2000; background:#111;
+            flex-direction:column; }
+        .catalog-viewer.show { display:flex; }
+        .catalog-viewer-bar { display:flex; justify-content:space-between; align-items:center;
+            padding:10px 14px; background:rgba(0,0,0,.75); color:#fff; font-size:14px; }
+        .catalog-viewer-bar button { border:0; background:transparent; color:#fff; font-size:14px; }
+        .catalog-viewer-body { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:0 0 20px; }
+        .catalog-viewer-body img { display:block; width:100%; max-width:1000px; margin:8px auto; background:#fff; }
     </style>
 </head>
 <body>
@@ -170,6 +179,15 @@
             </div>
 </div>
 </div>
+
+<div id="catalogViewer" class="catalog-viewer" aria-hidden="true">
+    <div class="catalog-viewer-bar">
+        <span>教辅目录</span>
+        <button type="button" id="catalogViewerClose">关闭</button>
+    </div>
+    <div class="catalog-viewer-body" id="catalogViewerBody"></div>
+</div>
+
 <script>
     // 服务端数据经 th:attr 转义后放入 data-*，前端只读属性，避免脚本内联注入风险
     var docData = document.getElementById('docData');
@@ -266,6 +284,54 @@
         return s.indexOf('http://') === 0 || s.indexOf('https://') === 0;
     }
 
+    var catalogScrollLock = '';
+
+    function catalogImages(raw) {
+        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.images)) return [];
+        return raw.images.filter(function (im) {
+            return im && typeof im === 'object' && isHttpUrl(im.url);
+        });
+    }
+
+    function showCatalogViewer(images) {
+        var viewer = document.getElementById('catalogViewer');
+        var body = document.getElementById('catalogViewerBody');
+        if (!viewer || !body || !images || !images.length) return;
+        body.innerHTML = '';
+        images.forEach(function (im) {
+            var img = document.createElement('img');
+            img.src = String(im.url).trim();
+            img.loading = 'lazy';
+            img.alt = '教辅目录';
+            body.appendChild(img);
+        });
+        catalogScrollLock = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        viewer.classList.add('show');
+        viewer.setAttribute('aria-hidden', 'false');
+    }
+
+    function hideCatalogViewer() {
+        var viewer = document.getElementById('catalogViewer');
+        var body = document.getElementById('catalogViewerBody');
+        if (!viewer || !body) return;
+        viewer.classList.remove('show');
+        viewer.setAttribute('aria-hidden', 'true');
+        body.innerHTML = '';
+        document.body.style.overflow = catalogScrollLock || '';
+    }
+
+    (function wireCatalogViewer() {
+        var viewer = document.getElementById('catalogViewer');
+        var body = document.getElementById('catalogViewerBody');
+        if (!viewer || !body) return;
+        viewer.addEventListener('click', function (e) {
+            if (e.target === viewer || e.target === body || e.target.id === 'catalogViewerClose') {
+                hideCatalogViewer();
+            }
+        });
+    })();
+
     function renderLink(parent, block) {
         if (block.byGrade) {
             var wrap = el('div', 'mb-2');
@@ -285,12 +351,21 @@
         }
         var vars = regionVars[block.key];
         var url = vars && typeof vars === 'object' ? vars.url : (typeof vars === 'string' ? vars : '');
-        if (!isHttpUrl(url)) return;
+        var images = vars && typeof vars === 'object' ? catalogImages(vars) : [];
+        if (!images.length && !isHttpUrl(url)) return;
         var a = el('a', 'catalog-link');
-        a.href = String(url).trim();
-        a.target = '_blank';
-        a.rel = 'noopener';
         a.textContent = '📄 ' + (block.label || '查看文件');
+        if (images.length) {
+            a.href = String(images[0].url).trim();
+            a.addEventListener('click', function (e) {
+                e.preventDefault();
+                showCatalogViewer(images);
+            });
+        } else {
+            a.href = String(url).trim();
+            a.target = '_blank';
+            a.rel = 'noopener';
+        }
         parent.appendChild(a);
     }
 
@@ -301,8 +376,18 @@
         gradedLinks.forEach(function (item) {
             var raw = grade ? (((regionVars[item.block.key] || {}).grades) || {})[grade] : null;
             var url = raw && typeof raw === 'object' ? raw.url : '';
+            var images = raw && typeof raw === 'object' ? catalogImages(raw) : [];
+            item.link.onclick = null;
             if (!grade) {
                 item.link.style.display = 'none';
+                item.tip.style.display = 'none';
+            } else if (images.length) {
+                item.link.href = String(images[0].url).trim();
+                item.link.onclick = function (e) {
+                    e.preventDefault();
+                    showCatalogViewer(images);
+                };
+                item.link.style.display = '';
                 item.tip.style.display = 'none';
             } else if (isHttpUrl(url)) {
                 item.link.href = String(url).trim();
