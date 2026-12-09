@@ -244,6 +244,21 @@ public class RegionWelcomeController {
         return "redirect:/admin/region-welcome";
     }
 
+    @PostMapping("/{id}/remove-video")
+    public String removeVideo(@PathVariable Long id, RedirectAttributes redirect) {
+        try {
+            boolean removed = service.removeVideo(id);
+            if (removed) {
+                redirect.addFlashAttribute("message", "已移除欢迎视频，之后的新客户不再收到视频");
+            } else {
+                redirect.addFlashAttribute("error", "该配置没有视频可移除");
+            }
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
     private static String saveMessage(RegionWelcomeConfigService.SaveResult result) {
         if (result.mediaUploadFailed() && result.videoUploadFailed()) {
             return "封面与视频素材上传失败，可稍后点『重新上传』";

@@ -238,6 +238,26 @@ public class RegionWelcomeConfigService {
         return uploadVideoMedia(cfg);
     }
 
+    /**
+     * 仅移除当前欢迎视频：清空视频字段并删除 OSS 文件，不改动其余字段。
+     *
+     * @return 原本无视频返回 false，成功移除返回 true
+     */
+    public boolean removeVideo(Long id) {
+        RegionWelcomeConfig cfg = get(id);
+        if (!hasText(cfg.getVideoKey())) {
+            return false;
+        }
+        String key = cfg.getVideoKey();
+        cfg.setVideoKey(null);
+        cfg.setVideoUrl(null);
+        cfg.setVideoMediaId(null);
+        cfg.setVideoMediaUploadedAt(null);
+        saveConfig(cfg);
+        fileStorageService.deleteByKey(key);
+        return true;
+    }
+
     public List<RegionWelcomeConfig> findAll() {
         return repository.findAllByOrderByRegionCityAscRegionDistrictAsc();
     }

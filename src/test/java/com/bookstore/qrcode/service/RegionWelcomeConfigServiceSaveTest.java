@@ -591,4 +591,38 @@ class RegionWelcomeConfigServiceSaveTest {
 
         verify(storage).deleteByKey("welcome-videos/v.mp4");
     }
+
+    @Test
+    @DisplayName("removeVideo — 清空视频字段并删除 OSS 文件")
+    void removeVideoClearsFieldsAndDeletesKey() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(3L).regionCity(CITY).regionDistrict(DISTRICT)
+            .videoKey("welcome-videos/v.mp4").videoUrl("http://x/v.mp4")
+            .videoMediaId("MID").videoMediaUploadedAt(LocalDateTime.now())
+            .enabled(true).build();
+        when(repo.findById(3L)).thenReturn(Optional.of(cfg));
+
+        boolean removed = service.removeVideo(3L);
+
+        assertTrue(removed);
+        assertNull(cfg.getVideoKey());
+        assertNull(cfg.getVideoUrl());
+        assertNull(cfg.getVideoMediaId());
+        assertNull(cfg.getVideoMediaUploadedAt());
+        verify(storage).deleteByKey("welcome-videos/v.mp4");
+        verify(repo).save(cfg);
+    }
+
+    @Test
+    @DisplayName("removeVideo — 无视频返回 false 且不落库不删文件")
+    void removeVideoWithoutKeyReturnsFalse() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(4L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        when(repo.findById(4L)).thenReturn(Optional.of(cfg));
+
+        assertFalse(service.removeVideo(4L));
+
+        verify(storage, never()).deleteByKey(any());
+        verify(repo, never()).save(any());
+    }
 }

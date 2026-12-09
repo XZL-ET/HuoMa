@@ -89,6 +89,12 @@
                                   method="post" class="d-inline me-1">
                                 <button type="submit" class="btn btn-sm btn-outline-primary">🔄 重传视频</button>
                             </form>
+                            <form th:if="${row.config.videoKey != null}"
+                                  th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/remove-video'}"
+                                  method="post" class="d-inline me-1"
+                                  onsubmit="return confirm('确认移除该地区欢迎视频？已发出的不变，之后的新客户不再收到视频。')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">🗑️ 删除视频</button>
+                            </form>
                             <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/delete'}"
                                   method="post" class="d-inline"
                                   onsubmit="return confirm('确认删除该地区欢迎语配置？删除只影响之后的新客户。')">

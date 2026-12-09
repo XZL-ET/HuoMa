@@ -369,6 +369,19 @@ class RegionWelcomeControllerRenderTest {
     }
 
     @Test
+    @DisplayName("删除视频调用服务并提示成功")
+    void removeVideoInvokesService() throws Exception {
+        when(service.removeVideo(6L)).thenReturn(true);
+
+        mockMvc.perform(post("/admin/region-welcome/6/remove-video").with(csrf()))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/admin/region-welcome"))
+            .andExpect(flash().attribute("message", containsString("视频")));
+
+        verify(service).removeVideo(6L);
+    }
+
+    @Test
     @DisplayName("视频素材上传失败给出对应提示")
     void videoUploadFailedShowsWarning() throws Exception {
         when(service.create(any()))
