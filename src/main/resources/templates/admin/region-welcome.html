@@ -145,6 +145,8 @@
                                 </select>
                                 <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
                                      style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                                <button type="button" class="btn btn-link btn-sm p-0 mt-1 region-school-clear"
+                                        style="font-size:.8rem;">改为区县通用</button>
                             </div>
                         </div>
                         <div class="col-12">
@@ -256,6 +258,8 @@
                                     </select>
                                     <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
                                          style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                                    <button type="button" class="btn btn-link btn-sm p-0 mt-1 region-school-clear"
+                                            style="font-size:.8rem;">改为区县通用</button>
                                 </div>
                             </div>
                             <div class="col-12">
@@ -501,6 +505,28 @@
             if (citySel) {
                 citySel.addEventListener('change', function() {
                     fillSchool(schoolBox, citySel.value, '', false);
+                });
+            }
+
+            // 清除控件：显式回退到「区县通用」行。
+            // 共享 combo JS 会过滤掉 value 为空的 option（readOptions），占位项无法从下拉中点选，
+            // 故在页内补一个按钮直接重置 select 值并清空输入框，提交时 schoolId="" → 区县通用行。
+            var clearBtn = schoolBox.querySelector('.region-school-clear');
+            if (clearBtn) {
+                clearBtn.addEventListener('click', function() {
+                    var sel = schoolBox.querySelector('select');
+                    var input = schoolBox.querySelector('.combo-input');
+                    if (sel) {
+                        sel.value = '';
+                        // 通知外部监听者（如有），保持状态一致
+                        sel.dispatchEvent(new Event('change', {bubbles: true}));
+                    }
+                    if (input) {
+                        // 输入框清空并改占位文案，使组合框直观显示为「区县通用」；
+                        // 共享 blur 兜底会把不匹配的输入回退到空值选项，空串可稳定保留。
+                        input.value = '';
+                        input.setAttribute('placeholder', PLACEHOLDER);
+                    }
                 });
             }
         });
