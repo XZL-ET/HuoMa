@@ -69,31 +69,82 @@ class RegionWelcomeConfigServiceSendTest {
             .enabled(true).build();
     }
 
-    // ==================== findEnabled ====================
+    // ==================== resolve ====================
 
     @Test
-    void findEnabledTrimsBothSides() {
-        when(repo.findByRegionCityAndRegionDistrictAndEnabledTrue("佛山市", "禅城区"))
-            .thenReturn(Optional.of(cfg));
-        assertTrue(service.findEnabled(" 佛山市 ", "禅城区 ").isPresent());
+    @DisplayName("resolve — 学校行覆盖区县行，卡取学校那条")
+    void resolvePrefersSchoolRow() {
+        RegionWelcomeConfig school = RegionWelcomeConfig.builder()
+            .id(20L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("SCH-A")
+            .welcomeText("A校欢迎").enabled(true).build();
+        RegionWelcomeConfig district = RegionWelcomeConfig.builder()
+            .id(21L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("")
+            .welcomeText("区县欢迎").mpAppid("wx-x").build();
+        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
+        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
+            .thenReturn(Optional.of(district));
+
+        var r = service.resolve(CITY, DISTRICT, "SCH-A").orElseThrow();
+        assertSame(school, r.cardConfig());
+        assertEquals("A校欢迎", r.welcomeText());
     }
 
     @Test
-    @DisplayName("findEnabled — 仓储异常返回 empty 且不冒泡")
-    void findEnabledRepositoryExceptionReturnsEmpty() {
-        when(repo.findByRegionCityAndRegionDistrictAndEnabledTrue(CITY, DISTRICT))
+    @DisplayName("resolve — 学校行文案留空回退区县文案")
+    void resolveSchoolBlankTextFallsBackToDistrictText() {
+        RegionWelcomeConfig school = RegionWelcomeConfig.builder()
+            .id(22L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("SCH-A").enabled(true).build();
+        RegionWelcomeConfig district = RegionWelcomeConfig.builder()
+            .id(23L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("").welcomeText("区县欢迎").build();
+        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
+        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
+            .thenReturn(Optional.of(district));
+
+        assertEquals("区县欢迎", service.resolve(CITY, DISTRICT, "SCH-A").orElseThrow().welcomeText());
+    }
+
+    @Test
+    @DisplayName("resolve — 无 schoolId 时回退区县行")
+    void resolveWithoutSchoolIdUsesDistrictRow() {
+        RegionWelcomeConfig district = RegionWelcomeConfig.builder()
+            .id(24L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("").welcomeText("区县欢迎").build();
+        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
+            .thenReturn(Optional.of(district));
+
+        var r = service.resolve(" 佛山市 ", "禅城区 ", null).orElseThrow();
+        assertSame(district, r.cardConfig());
+        verify(repo, never()).findBySchoolIdAndEnabledTrue(any());
+    }
+
+    @Test
+    @DisplayName("resolve — 空入参不查库")
+    void resolveBlankInputSkips() {
+        assertTrue(service.resolve("  ", DISTRICT, "SCH-A").isEmpty());
+        verifyNoInteractions(repo);
+    }
+
+    @Test
+    @DisplayName("resolve — 仓储异常返回 empty 不冒泡")
+    void resolveRepositoryExceptionReturnsEmpty() {
+        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
             .thenThrow(new RuntimeException("db down"));
-
-        assertTrue(service.findEnabled(CITY, DISTRICT).isEmpty());
+        assertTrue(service.resolve(CITY, DISTRICT, "SCH-A").isEmpty());
     }
 
     @Test
-    @DisplayName("findEnabled — 空入参直接返回 empty 且不查库")
-    void findEnabledBlankInputReturnsEmptyWithoutQuery() {
-        assertTrue(service.findEnabled("  ", DISTRICT).isEmpty());
-        assertTrue(service.findEnabled(null, DISTRICT).isEmpty());
+    @DisplayName("resolve — 学校改地区后仍按 schoolId 命中该校行")
+    void resolveMatchesSchoolBySchoolIdRegardlessOfDistrict() {
+        RegionWelcomeConfig school = RegionWelcomeConfig.builder()
+            .id(25L).regionCity("佛山市").regionDistrict("禅城区").schoolId("SCH-A")
+            .welcomeText("A校文案").enabled(true).build();
+        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
+        // 活码已改到南海区，该区县无通用行
+        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue("佛山市", "南海区", ""))
+            .thenReturn(Optional.empty());
 
-        verify(repo, never()).findByRegionCityAndRegionDistrictAndEnabledTrue(any(), any());
+        var r = service.resolve("佛山市", "南海区", "SCH-A").orElseThrow();
+        assertSame(school, r.cardConfig());
+        assertEquals("A校文案", r.welcomeText());
     }
 
     // ==================== buildMiniProgramAttachment ====================

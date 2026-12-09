@@ -58,22 +58,4 @@ public interface RegionWelcomeConfigRepository extends JpaRepository<RegionWelco
      * 按城市、区县升序返回全部配置。
      */
     List<RegionWelcomeConfig> findAllByOrderByRegionCityAscRegionDistrictAsc();
-
-    // 临时保留，Task 2 迁移后删除
-
-    /**
-     * 按城市、区县查找已启用的配置（临时保留，Task 2 迁移后删除）。
-     */
-    Optional<RegionWelcomeConfig> findByRegionCityAndRegionDistrictAndEnabledTrue(
-            String regionCity, String regionDistrict);
-
-    /**
-     * 检查某城市、区县是否已存在配置（临时保留，Task 2 迁移后删除）。
-     */
-    boolean existsByRegionCityAndRegionDistrict(String regionCity, String regionDistrict);
-
-    /**
-     * 检查除指定 id 外是否已存在同城市、区县的配置（临时保留，Task 2 迁移后删除）。
-     */
-    boolean existsByRegionCityAndRegionDistrictAndIdNot(String regionCity, String regionDistrict, Long id);
 }

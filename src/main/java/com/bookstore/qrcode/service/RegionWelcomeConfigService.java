@@ -82,10 +82,24 @@ public class RegionWelcomeConfigService {
      * @param mpTitle        小程序卡标题
      * @param enabled        启用开关，null 视为 true
      * @param cover          封面文件，可为空
+     * @param schoolId       学校ID（全局唯一），空串表示区县通用行
+     * @param schoolName     学校名称，仅用于展示
      */
     public record ConfigForm(String regionCity, String regionDistrict, String welcomeText,
                              String mpAppid, String mpPage, String mpTitle, Boolean enabled,
-                             MultipartFile cover) {}
+                             MultipartFile cover, String schoolId, String schoolName) {
+
+        /**
+         * 过渡用 8 参构造：管理页尚未接线学校字段前（Task 4 前）保持调用方编译通过，
+         * 等价于区县通用行（schoolId/schoolName 均为 null）。Task 4 完成后移除。
+         */
+        public ConfigForm(String regionCity, String regionDistrict, String welcomeText,
+                          String mpAppid, String mpPage, String mpTitle, Boolean enabled,
+                          MultipartFile cover) {
+            this(regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
+                null, null);
+        }
+    }
 
     /**
      * 保存结果。
@@ -110,6 +124,8 @@ public class RegionWelcomeConfigService {
             .mpPage(form.mpPage())
             .mpTitle(form.mpTitle())
             .enabled(enabled)
+            .schoolId(form.schoolId())
+            .schoolName(form.schoolName())
             .build();
 
         boolean hasNewCover = hasCover(form.cover());
@@ -147,6 +163,8 @@ public class RegionWelcomeConfigService {
         cfg.setMpAppid(form.mpAppid());
         cfg.setMpPage(form.mpPage());
         cfg.setMpTitle(form.mpTitle());
+        cfg.setSchoolId(form.schoolId());
+        cfg.setSchoolName(form.schoolName());
         if (form.enabled() != null) {
             cfg.setEnabled(form.enabled());
         }
@@ -191,28 +209,59 @@ public class RegionWelcomeConfigService {
 
     // ==================== 发送查询 ====================
 
+    /** 发送查询结果：卡取命中的那一条，文案学校留空则回退区县。 */
+    public record ResolvedWelcome(RegionWelcomeConfig cardConfig, String welcomeText) {}
+
     /**
-     * 按城市与区县查找已启用配置，供加好友回调覆盖欢迎语使用。
+     * 解析加好友应使用的欢迎语与小程序卡配置：学校行优先、回退区县通用行。
      *
      * <p>城市或区县 trim 后为空时直接返回空且不查库；查询异常按未命中处理并记录警告，
      * 不向上抛出，避免影响加好友主流程。</p>
      *
      * @param regionCity     城市
      * @param regionDistrict 区县
-     * @return 命中的已启用配置
+     * @param schoolId       学校ID，为空表示使用区县通用行
+     * @return 命中的配置与文案，未命中返回 empty
      */
-    public Optional<RegionWelcomeConfig> findEnabled(String regionCity, String regionDistrict) {
+    public Optional<ResolvedWelcome> resolve(String regionCity, String regionDistrict, String schoolId) {
         String city = trim(regionCity);
         String district = trim(regionDistrict);
+        String sid = trimToEmpty(schoolId);
         if (!hasText(city) || !hasText(district)) {
             return Optional.empty();
         }
         try {
-            return repository.findByRegionCityAndRegionDistrictAndEnabledTrue(city, district);
+            RegionWelcomeConfig districtCfg = repository
+                .findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(city, district, "")
+                .orElse(null);
+            RegionWelcomeConfig schoolCfg = hasText(sid)
+                ? repository.findBySchoolIdAndEnabledTrue(sid).orElse(null)
+                : null;
+            if (schoolCfg != null) {
+                String text = hasText(schoolCfg.getWelcomeText())
+                    ? schoolCfg.getWelcomeText()
+                    : (districtCfg != null ? districtCfg.getWelcomeText() : null);
+                return Optional.of(new ResolvedWelcome(schoolCfg, text));
+            }
+            if (districtCfg != null) {
+                return Optional.of(new ResolvedWelcome(districtCfg, districtCfg.getWelcomeText()));
+            }
+            return Optional.empty();
         } catch (RuntimeException e) {
-            log.warn("地区欢迎语查询失败: {}-{}", city, district, e);
+            log.warn("地区欢迎语解析失败: {}-{}-{}", city, district, sid, e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * 仅按区县查找已启用配置（兼容未迁移的调用方，Task 3 移除）。
+     *
+     * @param regionCity     城市
+     * @param regionDistrict 区县
+     * @return 命中的区县通用配置
+     */
+    public Optional<RegionWelcomeConfig> findEnabled(String regionCity, String regionDistrict) {
+        return resolve(regionCity, regionDistrict, null).map(ResolvedWelcome::cardConfig);
     }
 
     // ==================== 小程序卡附件 ====================
@@ -409,7 +458,12 @@ public class RegionWelcomeConfigService {
 
     private void validateForCreate(ConfigForm form, boolean enabled) {
         validateRequired(form);
-        if (repository.existsByRegionCityAndRegionDistrict(form.regionCity(), form.regionDistrict())) {
+        if (hasText(form.schoolId())) {
+            if (repository.existsBySchoolId(form.schoolId())) {
+                throw new IllegalArgumentException("该学校已存在配置");
+            }
+        } else if (repository.existsByRegionCityAndRegionDistrictAndSchoolId(
+                form.regionCity(), form.regionDistrict(), "")) {
             throw new IllegalArgumentException("该区县已存在配置");
         }
         validateText(form);
@@ -420,8 +474,12 @@ public class RegionWelcomeConfigService {
     private void validateForUpdate(Long id, ConfigForm form, RegionWelcomeConfig existing,
                                    boolean effectiveEnabled) {
         validateRequired(form);
-        if (repository.existsByRegionCityAndRegionDistrictAndIdNot(
-                form.regionCity(), form.regionDistrict(), id)) {
+        if (hasText(form.schoolId())) {
+            if (repository.existsBySchoolIdAndIdNot(form.schoolId(), id)) {
+                throw new IllegalArgumentException("该学校已存在配置");
+            }
+        } else if (repository.existsByRegionCityAndRegionDistrictAndSchoolIdAndIdNot(
+                form.regionCity(), form.regionDistrict(), "", id)) {
             throw new IllegalArgumentException("该区县已存在配置");
         }
         validateText(form);
@@ -497,7 +555,9 @@ public class RegionWelcomeConfigService {
             blankToNull(trim(form.mpPage())),
             blankToNull(trim(form.mpTitle())),
             form.enabled(),
-            form.cover()
+            form.cover(),
+            trimToEmpty(form.schoolId()),
+            blankToNull(trim(form.schoolName()))
         );
     }
 
@@ -533,6 +593,10 @@ public class RegionWelcomeConfigService {
 
     private static String trim(String s) {
         return s == null ? null : s.trim();
+    }
+
+    private static String trimToEmpty(String s) {
+        return s == null ? "" : s.trim();
     }
 
     private static String blankToNull(String s) {
