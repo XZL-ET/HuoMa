@@ -96,7 +96,7 @@ public class DocSchemaParser {
         }
         return new Block(block.type(), block.name(), block.label(), block.input(), required,
             block.options(), block.placeholder(), maxLength, block.tag(), block.key(),
-            block.source(), block.text(), mode);
+            block.source(), block.text(), mode, block.byGrade());
     }
 
     /** 校验模板结构；失败抛 IllegalArgumentException（中文消息）。 */
@@ -108,6 +108,8 @@ public class DocSchemaParser {
         Set<String> varKeys = new LinkedHashSet<>();
         int signatureCount = 0;
         boolean hasStudentNameText = false;
+        boolean hasByGradeLink = false;
+        boolean hasRequiredStandardGrade = false;
 
         for (int s = 0; s < schema.sections().size(); s++) {
             Section section = schema.sections().get(s);
@@ -129,6 +131,9 @@ public class DocSchemaParser {
                 if (type == null || !TYPES.contains(type)) {
                     throw new IllegalArgumentException(where + "类型不合法: " + type);
                 }
+                if (block.byGrade() && !"link".equals(type)) {
+                    throw new IllegalArgumentException(where + "只有文件链接块支持按年级");
+                }
 
                 switch (type) {
                     case "field" -> {
@@ -147,6 +152,10 @@ public class DocSchemaParser {
                         if ("studentName".equals(block.name()) && "text".equals(block.input())) {
                             hasStudentNameText = true;
                         }
+                        if ("grade".equals(block.name()) && "standard".equals(block.input())
+                            && Boolean.TRUE.equals(block.required())) {
+                            hasRequiredStandardGrade = true;
+                        }
                         validateTag(block);
                     }
                     case "regionText", "link" -> {
@@ -155,6 +164,9 @@ public class DocSchemaParser {
                         }
                         if (!varKeys.add(block.key())) {
                             throw new IllegalArgumentException("地区变量 key 重复: " + block.key());
+                        }
+                        if ("link".equals(type) && block.byGrade()) {
+                            hasByGradeLink = true;
                         }
                     }
                     case "readonly" -> {
@@ -186,6 +198,10 @@ public class DocSchemaParser {
         }
         if (!hasStudentNameText) {
             throw new IllegalArgumentException("模板缺少学生姓名文本字段 studentName（input=text）");
+        }
+        if (hasByGradeLink && !hasRequiredStandardGrade) {
+            throw new IllegalArgumentException(
+                "按年级的文件链接需要必填的标准年级字段（name=grade, input=standard, required=true）");
         }
     }
 

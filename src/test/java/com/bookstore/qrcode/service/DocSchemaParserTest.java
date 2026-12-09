@@ -2,6 +2,7 @@ package com.bookstore.qrcode.service;
 
 import com.bookstore.qrcode.dto.DocSchema;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,5 +86,51 @@ class DocSchemaParserTest {
           """);
         parser.validate(s);
         assertThat(s.dateKey(0, 1)).isEqualTo("date:0:1");
+    }
+
+    @Test
+    @DisplayName("按年级链接：需要必填的标准年级字段")
+    void 按年级链接需要必填年级字段() {
+        String json = """
+          {"sections":[{"title":"一","blocks":[
+            {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true},
+            {"type":"link","key":"directory_pdf","label":"目录","byGrade":true}
+          ]}]}
+          """;
+        assertThatThrownBy(() -> parser.validate(parser.parse(json)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("必填的标准年级字段");
+    }
+
+    @Test
+    @DisplayName("按年级只允许在文件链接块上")
+    void 按年级只允许在链接块() {
+        String json = """
+          {"sections":[{"title":"一","blocks":[
+            {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true},
+            {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+            {"type":"paragraph","text":"x","byGrade":true}
+          ]}]}
+          """;
+        assertThatThrownBy(() -> parser.validate(parser.parse(json)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("只有文件链接块");
+    }
+
+    @Test
+    @DisplayName("按年级链接合法并可推导 Variable.byGrade")
+    void 按年级链接合法() {
+        String json = """
+          {"sections":[{"title":"一","blocks":[
+            {"type":"field","name":"grade","label":"年级","input":"standard","required":true},
+            {"type":"field","name":"studentName","label":"学生姓名","input":"text","required":true},
+            {"type":"link","key":"directory_pdf","label":"目录","byGrade":true}
+          ]}]}
+          """;
+        DocSchema schema = parser.parse(json);
+        parser.validate(schema);
+        assertThat(schema.variables())
+            .extracting(DocSchema.Variable::key, DocSchema.Variable::kind, DocSchema.Variable::byGrade)
+            .containsExactly(tuple("directory_pdf", DocSchema.KIND_FILE, true));
     }
 }

@@ -30,13 +30,14 @@ public record DocSchema(List<Section> sections) {
                         String key,
                         String source,
                         String text,
-                        String mode) {
+                        String mode,
+                        boolean byGrade) {
     }
 
     public record TagRule(Boolean enabled, String group) {
     }
 
-    public record Variable(String key, String label, String kind) {
+    public record Variable(String key, String label, String kind, boolean byGrade) {
     }
 
     public record TagSpec(String fieldName, String group) {
@@ -74,9 +75,9 @@ public record DocSchema(List<Section> sections) {
         List<Variable> vars = new ArrayList<>();
         for (Block block : allBlocks()) {
             switch (block.type() == null ? "" : block.type()) {
-                case "regionText" -> vars.add(new Variable(block.key(), block.label(), KIND_TEXT));
-                case "link" -> vars.add(new Variable(block.key(), block.label(), KIND_FILE));
-                case "readonly" -> vars.add(new Variable(block.source(), block.label(), KIND_PHONE));
+                case "regionText" -> vars.add(new Variable(block.key(), block.label(), KIND_TEXT, false));
+                case "link" -> vars.add(new Variable(block.key(), block.label(), KIND_FILE, block.byGrade()));
+                case "readonly" -> vars.add(new Variable(block.source(), block.label(), KIND_PHONE, false));
                 default -> {
                 }
             }

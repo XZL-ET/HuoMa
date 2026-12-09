@@ -82,8 +82,8 @@ class AdminDocRegionControllerWebTest {
             .variables("{\"policy_text\":\"政策A\",\"directory_pdf\":{\"url\":\"https://oss/c.pdf\",\"key\":\"k\"},\"legacy\":\"旧值\"}")
             .build();
         List<DocSchema.Variable> vars = List.of(
-            new DocSchema.Variable("policy_text", "政策正文", DocSchema.KIND_TEXT),
-            new DocSchema.Variable("directory_pdf", "教辅目录", DocSchema.KIND_FILE));
+            new DocSchema.Variable("policy_text", "政策正文", DocSchema.KIND_TEXT, false),
+            new DocSchema.Variable("directory_pdf", "教辅目录", DocSchema.KIND_FILE, false));
         when(templateService.listAll()).thenReturn(List.of(template));
         when(regionService.listAll()).thenReturn(List.of(config));
         when(regionService.variablesOf(1L)).thenReturn(vars);
