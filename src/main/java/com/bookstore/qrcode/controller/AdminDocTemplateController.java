@@ -2,6 +2,7 @@ package com.bookstore.qrcode.controller;
 
 import com.bookstore.qrcode.entity.DocTemplate;
 import com.bookstore.qrcode.service.DocTemplateService;
+import com.bookstore.qrcode.service.FileStorageService;
 import com.bookstore.qrcode.service.TagService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.LinkedHashMap;
@@ -35,6 +37,7 @@ public class AdminDocTemplateController {
     private final DocTemplateService templateService;
     private final TagService tagService;
     private final ObjectMapper objectMapper;
+    private final FileStorageService fileStorageService;
 
     @GetMapping
     public String list(Model model) {
@@ -55,19 +58,24 @@ public class AdminDocTemplateController {
                          @RequestParam(required = false) String subtitle,
                          @RequestParam(required = false) String cardTitle,
                          @RequestParam(required = false) String cardDesc,
-                         @RequestParam(required = false) String cardPicUrl,
+                         @RequestParam(required = false) MultipartFile cardPicFile,
+                         @RequestParam(required = false) String existingCardPicUrl,
                          @RequestParam String schemaJson,
                          @RequestParam(required = false) String footerText,
                          Authentication authentication,
                          Model model,
                          RedirectAttributes redirect) {
+        String cardPicUrl = null;
         try {
+            String newPicUrl = fileStorageService.store(cardPicFile, "card-pics");
+            cardPicUrl = newPicUrl != null ? newPicUrl : existingCardPicUrl;
             templateService.create(name, description, title, subtitle, cardTitle, cardDesc, cardPicUrl,
                 schemaJson, footerText, operator(authentication));
             redirect.addFlashAttribute("message", "文书模板创建成功");
             return "redirect:/admin/doc-templates";
         } catch (Exception e) {
             log.warn("创建文书模板失败", e);
+            cardPicUrl = cardPicUrl != null ? cardPicUrl : existingCardPicUrl;
             model.addAttribute("error", messageOf(e));
             populateEditor(model, draft(null, name, description, title, subtitle, cardTitle, cardDesc,
                 cardPicUrl, schemaJson, footerText));
@@ -89,19 +97,25 @@ public class AdminDocTemplateController {
                          @RequestParam(required = false) String subtitle,
                          @RequestParam(required = false) String cardTitle,
                          @RequestParam(required = false) String cardDesc,
-                         @RequestParam(required = false) String cardPicUrl,
+                         @RequestParam(required = false) MultipartFile cardPicFile,
+                         @RequestParam(required = false) String existingCardPicUrl,
                          @RequestParam String schemaJson,
                          @RequestParam(required = false) String footerText,
                          Authentication authentication,
                          Model model,
                          RedirectAttributes redirect) {
+        String cardPicUrl = null;
         try {
+            String newPicUrl = fileStorageService.store(cardPicFile, "card-pics");
+            // 新上传的图片优先；未上传则保留原有图片
+            cardPicUrl = newPicUrl != null ? newPicUrl : existingCardPicUrl;
             templateService.update(id, name, description, title, subtitle, cardTitle, cardDesc, cardPicUrl,
                 schemaJson, footerText, operator(authentication));
             redirect.addFlashAttribute("message", "文书模板已更新");
             return "redirect:/admin/doc-templates";
         } catch (Exception e) {
             log.warn("更新文书模板失败: id={}", id, e);
+            cardPicUrl = cardPicUrl != null ? cardPicUrl : existingCardPicUrl;
             model.addAttribute("error", messageOf(e));
             populateEditor(model, draft(id, name, description, title, subtitle, cardTitle, cardDesc,
                 cardPicUrl, schemaJson, footerText));

@@ -5,6 +5,7 @@ import com.bookstore.qrcode.config.SecurityConfig;
 import com.bookstore.qrcode.entity.DocTemplate;
 import com.bookstore.qrcode.repository.EmployeeRepository;
 import com.bookstore.qrcode.service.DocTemplateService;
+import com.bookstore.qrcode.service.FileStorageService;
 import com.bookstore.qrcode.service.TagService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -20,10 +22,14 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -42,6 +48,7 @@ class AdminDocTemplateControllerTest {
 
     @MockBean private DocTemplateService templateService;
     @MockBean private TagService tagService;
+    @MockBean private FileStorageService fileStorageService;
     @MockBean private LoginSuccessHandler loginSuccessHandler;
     @MockBean private EmployeeRepository employeeRepo;
     @MockBean(name = "rateLimitRedisTemplate") private StringRedisTemplate rateLimitRedisTemplate;
@@ -142,6 +149,79 @@ class AdminDocTemplateControllerTest {
             .andExpect(content().string(containsString("新建文书模板")))
             .andExpect(content().string(containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(containsString("2026 秋季")));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("新建上传卡片图片按存储 URL 保存")
+    void 新建上传卡片图片按存储URL保存() throws Exception {
+        when(fileStorageService.store(any(), anyString())).thenReturn("https://oss/card-pics/abc.png");
+        MockMultipartFile pic = new MockMultipartFile(
+            "cardPicFile", "card.png", "image/png", new byte[]{1, 2, 3});
+
+        mockMvc.perform(multipart("/admin/doc-templates/create").file(pic).with(csrf())
+                .param("name", "意向确认单")
+                .param("title", "教辅材料自愿购买确认书")
+                .param("schemaJson", SCHEMA))
+            .andExpect(status().is3xxRedirection());
+
+        verify(templateService).create(eq("意向确认单"), any(), eq("教辅材料自愿购买确认书"),
+            any(), any(), any(), eq("https://oss/card-pics/abc.png"), any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("更新未上传新图时保留已有卡片图片")
+    void 更新未上传新图时保留已有URL() throws Exception {
+        when(fileStorageService.store(any(), anyString())).thenReturn(null);
+
+        mockMvc.perform(multipart("/admin/doc-templates/1/update").with(csrf())
+                .param("name", "意向确认单")
+                .param("title", "教辅材料自愿购买确认书")
+                .param("schemaJson", SCHEMA)
+                .param("existingCardPicUrl", "https://oss/card-pics/old.png"))
+            .andExpect(status().is3xxRedirection());
+
+        verify(templateService).update(eq(1L), eq("意向确认单"), any(), eq("教辅材料自愿购买确认书"),
+            any(), any(), any(), eq("https://oss/card-pics/old.png"), any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("更新上传新图优先于已有图片")
+    void 更新上传新图优先() throws Exception {
+        when(fileStorageService.store(any(), anyString())).thenReturn("https://oss/card-pics/new.png");
+        MockMultipartFile pic = new MockMultipartFile(
+            "cardPicFile", "card.png", "image/png", new byte[]{1});
+
+        mockMvc.perform(multipart("/admin/doc-templates/1/update").file(pic).with(csrf())
+                .param("name", "意向确认单")
+                .param("title", "教辅材料自愿购买确认书")
+                .param("schemaJson", SCHEMA)
+                .param("existingCardPicUrl", "https://oss/card-pics/old.png"))
+            .andExpect(status().is3xxRedirection());
+
+        verify(templateService).update(eq(1L), eq("意向确认单"), any(), eq("教辅材料自愿购买确认书"),
+            any(), any(), any(), eq("https://oss/card-pics/new.png"), any(), any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("编辑页渲染卡片图片上传控件与已有图片")
+    void 编辑页渲染卡片图片上传控件() throws Exception {
+        DocTemplate template = DocTemplate.builder()
+            .id(1L).name("意向确认单").title("确认书").schemaJson(SCHEMA)
+            .cardPicUrl("https://oss/card-pics/old.png").build();
+        when(templateService.get(1L)).thenReturn(template);
+        when(templateService.listAll()).thenReturn(List.of(template));
+        when(tagService.listWecomGroupNames()).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-templates/1/edit"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("enctype=\"multipart/form-data\"")))
+            .andExpect(content().string(containsString("name=\"cardPicFile\"")))
+            .andExpect(content().string(containsString("name=\"existingCardPicUrl\"")))
+            .andExpect(content().string(containsString("https://oss/card-pics/old.png")));
     }
 
     @Test

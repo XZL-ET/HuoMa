@@ -11,6 +11,7 @@ import com.bookstore.qrcode.service.DocExportService;
 import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocStatsService;
 import com.bookstore.qrcode.service.DocTemplateService;
+import com.bookstore.qrcode.service.FileStorageService;
 import com.bookstore.qrcode.service.OperationLogService;
 import com.bookstore.qrcode.service.SchoolSelectionService;
 import com.bookstore.qrcode.service.SchoolSupervisionPhoneService;
@@ -56,6 +57,7 @@ class DocSecurityWebTest {
     // 模板后台依赖
     @MockBean private DocTemplateService templateService;
     @MockBean private TagService tagService;
+    @MockBean private FileStorageService fileStorageService;
     // 统计后台依赖
     @MockBean private DocStatsService statsService;
     @MockBean private DocExportService exportService;

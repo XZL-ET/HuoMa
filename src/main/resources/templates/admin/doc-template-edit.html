@@ -5,7 +5,7 @@
 <div class="card p-4">
     <h5 class="mb-4" th:text="${template == null or template.id == null ? '📄 新建文书模板' : '📄 编辑文书模板'}"></h5>
 
-    <form method="post"
+    <form method="post" enctype="multipart/form-data"
           th:action="${template == null or template.id == null ? '/admin/doc-templates/create' : '/admin/doc-templates/' + template.id + '/update'}"
           onsubmit="return prepareSubmit()">
 
@@ -53,9 +53,20 @@
                        th:value="${template?.cardDesc}" placeholder="留空使用默认">
             </div>
             <div class="col-md-4 mb-3">
-                <label class="form-label">卡片图片 URL</label>
-                <input type="text" name="cardPicUrl" class="form-control" maxlength="512"
-                       th:value="${template?.cardPicUrl}" placeholder="可留空">
+                <label class="form-label">卡片图片</label>
+                <input type="file" name="cardPicFile" class="form-control" accept="image/*"
+                       onchange="previewCardPic(this)">
+                <div class="form-text">建议尺寸 400×300，JPG/PNG，不超过 5MB。留空不显示图片</div>
+                <!-- 编辑时保存已有图片地址 -->
+                <input type="hidden" name="existingCardPicUrl" th:value="${template?.cardPicUrl}">
+                <!-- 图片预览 -->
+                <div class="mt-2" id="cardPicPreview"
+                     th:style="'display:' + (${template?.cardPicUrl} != null ? 'block' : 'none')">
+                    <img th:src="${template?.cardPicUrl}" class="border rounded"
+                         style="max-height:150px;max-width:100%;" onerror="this.style.display='none'">
+                    <button type="button" class="btn btn-sm btn-outline-danger ms-2"
+                            onclick="removeCardPic()">✕ 移除</button>
+                </div>
             </div>
         </div>
 
@@ -709,6 +720,25 @@
 
         schemaHidden.value = JSON.stringify(buildSchema());
         return true;
+    };
+
+    window.previewCardPic = function (input) {
+        var preview = document.getElementById('cardPicPreview');
+        var img = preview.querySelector('img');
+        if (input.files && input.files[0]) {
+            img.src = URL.createObjectURL(input.files[0]);
+            img.style.display = '';
+            preview.style.display = 'block';
+        }
+    };
+
+    window.removeCardPic = function () {
+        document.querySelector('input[name="cardPicFile"]').value = '';
+        document.querySelector('input[name="existingCardPicUrl"]').value = '';
+        var preview = document.getElementById('cardPicPreview');
+        preview.style.display = 'none';
+        var img = preview.querySelector('img');
+        img.src = '';
     };
 
     advancedToggle.addEventListener('change', function () {
