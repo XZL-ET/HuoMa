@@ -195,7 +195,9 @@ class DocControllerWebTest {
             .andExpect(model().attribute("schemaJson", containsString("\"byGrade\":true")))
             .andExpect(model().attribute("regionVarsJson", containsString("\"grades\"")))
             .andExpect(content().string(containsString("updateGradedLinks")))
-            .andExpect(content().string(containsString("该年级目录暂未上传")));
+            .andExpect(content().string(containsString("该年级目录暂未上传")))
+            // 年级列表重建可能把选中项重置为空，必须同步刷新按年级链接
+            .andExpect(content().string(containsString("年级列表重建后刷新按年级链接")));
     }
 
     @Test

@@ -428,6 +428,8 @@
         sel.appendChild(option('', list.length ? '请选择' : '请先选择学校'));
         list.forEach(function (g) { sel.appendChild(option(g, g)); });
         if (list.indexOf(prev) >= 0) sel.value = prev;
+        // 年级列表重建后刷新按年级链接：选中项被重置为空时链接必须同步隐藏
+        updateGradedLinks();
     }
 
     function updateSupervisionPhone(phone) {
