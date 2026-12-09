@@ -7,8 +7,10 @@ import java.time.LocalDateTime;
 /**
  * 地区欢迎语与小程序卡配置实体。
  * <p>
- * 城市 + 区县 唯一确定一条配置，用于在客户加好友时按地区覆盖欢迎语，
+ * 城市 + 区县 唯一确定一条「区县」配置，用于在客户加好友时按地区覆盖欢迎语，
  * 并可附带一张企微小程序卡片（含封面素材 media_id）。
+ * 学校专属配置通过 {@link RegionWelcomeConfigSchool} 子表挂接：一条配置可关联多所学校，
+ * 不挂任何学校即为区县通用配置。
  * </p>
  *
  * @author Bookstore Dev
@@ -33,14 +35,6 @@ public class RegionWelcomeConfig {
     /** 区县 */
     @Column(name = "region_district", nullable = false, length = 50)
     private String regionDistrict;
-
-    /** 学校ID，空字符串=区县通用 */
-    @Column(name = "school_id", nullable = false, length = 64)
-    private String schoolId;
-
-    /** 学校名称（仅展示） */
-    @Column(name = "school_name", length = 128)
-    private String schoolName;
 
     /** 覆盖用欢迎语文案 */
     @Column(name = "welcome_text", length = 500)
@@ -92,9 +86,6 @@ public class RegionWelcomeConfig {
         updatedAt = LocalDateTime.now();
         if (enabled == null) {
             enabled = Boolean.TRUE;
-        }
-        if (schoolId == null) {
-            schoolId = "";
         }
     }
 

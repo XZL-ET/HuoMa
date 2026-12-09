@@ -1,12 +1,15 @@
 package com.bookstore.qrcode.service;
 
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.entity.RegionWelcomeConfigSchool;
 import com.bookstore.qrcode.repository.RegionWelcomeConfigRepository;
+import com.bookstore.qrcode.repository.RegionWelcomeConfigSchoolRepository;
 import com.bookstore.qrcode.wecom.WecomApiClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -15,6 +18,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +41,7 @@ class RegionWelcomeConfigServiceSaveTest {
     private static final String APPID = "wx1234567890abcdef";
 
     @Mock private RegionWelcomeConfigRepository repo;
+    @Mock private RegionWelcomeConfigSchoolRepository linkRepo;
     @Mock private FileStorageService storage;
     @Mock private WecomApiClient wecomApi;
 
@@ -55,19 +60,29 @@ class RegionWelcomeConfigServiceSaveTest {
         return new MockMultipartFile("cover", filename, "image/jpeg", "img".getBytes());
     }
 
+    private static RegionWelcomeConfigService.SchoolRef school(String id, String name) {
+        return new RegionWelcomeConfigService.SchoolRef(id, name);
+    }
+
     private static RegionWelcomeConfigService.ConfigForm form() {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, null, null, null, null, null);
+            CITY, DISTRICT, "您好", null, null, null, null, null, List.of());
     }
 
     private static RegionWelcomeConfigService.ConfigForm form(String title) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, title, null, null, null, null);
+            CITY, DISTRICT, "您好", null, null, title, null, null, List.of());
     }
 
     private static RegionWelcomeConfigService.ConfigForm formWithCover(String title, MultipartFile cover) {
         return new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", title, null, cover, null, null);
+            CITY, DISTRICT, "您好", APPID, "pages/x", title, null, cover, List.of());
+    }
+
+    private static RegionWelcomeConfigService.ConfigForm formWithSchools(
+            List<RegionWelcomeConfigService.SchoolRef> schools) {
+        return new RegionWelcomeConfigService.ConfigForm(
+            CITY, DISTRICT, "您好", null, null, null, null, null, schools);
     }
 
     // ==================== 校验 ====================
@@ -81,7 +96,7 @@ class RegionWelcomeConfigServiceSaveTest {
         when(wecomApi.uploadMediaImage(any(), any())).thenReturn("M");
         var form = new RegionWelcomeConfigService.ConfigForm(
             " 佛山市 ", " 禅城区 ", " 你好 ",
-            " " + APPID + " ", " pages/x ", " 卡片 ", null, jpgCover("c.jpg"), null, null);
+            " " + APPID + " ", " pages/x ", " 卡片 ", null, jpgCover("c.jpg"), List.of());
 
         var result = service.create(form);
 
@@ -93,14 +108,14 @@ class RegionWelcomeConfigServiceSaveTest {
         assertEquals("卡片", result.config().getMpTitle());
         assertTrue(result.config().getEnabled());
         assertFalse(result.mediaUploadFailed());
-        verify(repo).existsByRegionCityAndRegionDistrictAndSchoolId("佛山市", "禅城区", "");
+        verify(repo).countDistrictGeneric("佛山市", "禅城区", null);
     }
 
     @Test
     @DisplayName("create — 卡字段只填部分时拒绝")
     void partialMiniProgramFieldsRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", null, jpgCover("a.jpg"), null, null);
+            CITY, DISTRICT, "您好", APPID, null, "卡片", null, jpgCover("a.jpg"), List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -113,7 +128,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 卡字段齐全但无封面时拒绝")
     void cardFieldsWithoutCoverRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", null, null, null, null);
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -134,9 +149,9 @@ class RegionWelcomeConfigServiceSaveTest {
     }
 
     @Test
-    @DisplayName("create — 重复区县拒绝")
+    @DisplayName("create — 重复区县通用配置拒绝")
     void createRejectsDuplicateDistrict() {
-        when(repo.existsByRegionCityAndRegionDistrictAndSchoolId(CITY, DISTRICT, "")).thenReturn(true);
+        when(repo.countDistrictGeneric(CITY, DISTRICT, null)).thenReturn(1L);
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form()));
 
@@ -145,31 +160,61 @@ class RegionWelcomeConfigServiceSaveTest {
     }
 
     @Test
-    @DisplayName("create — 学校行按 schoolId 判重")
+    @DisplayName("create — 学校已被其它配置占用时拒绝")
     void createRejectsDuplicateSchool() {
-        when(repo.existsBySchoolId("SCH-A")).thenReturn(true);
-        var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, null, null, null, "SCH-A", "A校");
+        when(linkRepo.existsBySchoolId("SCH-A")).thenReturn(true);
+        var form = formWithSchools(List.of(school("SCH-A", "A校")));
+
         assertTrue(assertThrows(IllegalArgumentException.class, () -> service.create(form))
             .getMessage().contains("该学校已存在"));
         verify(repo, never()).save(any());
     }
 
     @Test
-    @DisplayName("create — schoolId 空串归一，落库为区县通用行")
-    void createNormalizesBlankSchoolIdToEmpty() {
-        var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", null, null, null, null, null, "   ", null);
-        var result = service.create(form);
-        assertEquals("", result.config().getSchoolId());
-        verify(repo).existsByRegionCityAndRegionDistrictAndSchoolId(CITY, DISTRICT, "");
+    @DisplayName("create — schoolId 空白的学校项被丢弃，落库为区县通用")
+    void createDropsBlankSchoolIds() {
+        var result = service.create(formWithSchools(List.of(school("   ", ""))));
+
+        assertNotNull(result.config());
+        verify(repo).countDistrictGeneric(CITY, DISTRICT, null);
+        verify(linkRepo, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("create — 一条配置挂多校，逐行写入子表")
+    void createWritesMultipleSchoolLinks() {
+        var result = service.create(formWithSchools(List.of(
+            school("SCH-A", "A校"), school("SCH-B", "B校"))));
+
+        assertNotNull(result.config());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RegionWelcomeConfigSchool>> captor =
+            ArgumentCaptor.forClass(List.class);
+        verify(linkRepo).saveAll(captor.capture());
+        assertEquals(2, captor.getValue().size());
+        assertEquals(List.of("SCH-A", "SCH-B"),
+            captor.getValue().stream().map(RegionWelcomeConfigSchool::getSchoolId).toList());
+        verify(repo, never()).countDistrictGeneric(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("create — 同一学校重复勾选去重")
+    void createDeduplicatesSameSchool() {
+        service.create(formWithSchools(List.of(
+            school("SCH-A", "A校"), school("SCH-A", "A校（重复）"))));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RegionWelcomeConfigSchool>> captor =
+            ArgumentCaptor.forClass(List.class);
+        verify(linkRepo).saveAll(captor.capture());
+        assertEquals(1, captor.getValue().size());
     }
 
     @Test
     @DisplayName("create — 欢迎语 501 字拒绝")
     void welcomeTextOver500IsRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "欢".repeat(501), null, null, "卡片", null, null, null, null);
+            CITY, DISTRICT, "欢".repeat(501), null, null, "卡片", null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -244,7 +289,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — AppID 格式不合法时拒绝")
     void invalidAppIdFormatRejected() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", "wx-app", "pages/x", "卡片", null, null, null, null);
+            CITY, DISTRICT, "您好", "wx-app", "pages/x", "卡片", null, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.create(form));
 
@@ -256,7 +301,7 @@ class RegionWelcomeConfigServiceSaveTest {
     @DisplayName("create — 停用配置允许卡字段不完整")
     void createDisabledAllowsPartialMiniProgramFields() {
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, null, null);
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, List.of());
 
         var result = service.create(form);
 
@@ -273,7 +318,7 @@ class RegionWelcomeConfigServiceSaveTest {
             .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", true, jpgCover("a.jpg"), null, null);
+            CITY, DISTRICT, "您好", APPID, null, "卡片", true, jpgCover("a.jpg"), List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
 
@@ -288,11 +333,25 @@ class RegionWelcomeConfigServiceSaveTest {
             .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", true, null, null, null);
+            CITY, DISTRICT, "您好", APPID, "pages/x", "卡片", true, null, List.of());
 
         var ex = assertThrows(IllegalArgumentException.class, () -> service.update(1L, form));
 
         assertTrue(ex.getMessage().contains("封面"));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update — 学校被其它配置占用时拒绝（排除自身）")
+    void updateRejectsSchoolClaimedByAnotherConfig() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        when(repo.findById(1L)).thenReturn(Optional.of(cfg));
+        when(linkRepo.existsBySchoolIdAndConfigIdNot("SCH-A", 1L)).thenReturn(true);
+        var form = formWithSchools(List.of(school("SCH-A", "A校")));
+
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> service.update(1L, form))
+            .getMessage().contains("该学校已存在"));
         verify(repo, never()).save(any());
     }
 
@@ -304,7 +363,7 @@ class RegionWelcomeConfigServiceSaveTest {
             .mpCoverKey("mp-covers/old.jpg").build();
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, null, null);
+            CITY, DISTRICT, "您好", APPID, null, "卡片", false, null, List.of());
 
         var result = service.update(1L, form);
 
@@ -324,7 +383,7 @@ class RegionWelcomeConfigServiceSaveTest {
         when(repo.findById(1L)).thenReturn(Optional.of(cfg));
 
         var form = new RegionWelcomeConfigService.ConfigForm(
-            CITY, DISTRICT, "新文案", APPID, "pages/x", "新标题", true, null, null, null);
+            CITY, DISTRICT, "新文案", APPID, "pages/x", "新标题", true, null, List.of());
         var result = service.update(1L, form);
 
         assertFalse(result.mediaUploadFailed());
@@ -356,6 +415,24 @@ class RegionWelcomeConfigServiceSaveTest {
     }
 
     @Test
+    @DisplayName("update — 替换学校行先清后写")
+    void updateReplacesSchoolLinks() {
+        RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
+            .id(7L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        when(repo.findById(7L)).thenReturn(Optional.of(cfg));
+
+        service.update(7L, formWithSchools(List.of(school("SCH-B", "B校"))));
+
+        verify(linkRepo).deleteByConfigId(7L);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RegionWelcomeConfigSchool>> captor =
+            ArgumentCaptor.forClass(List.class);
+        verify(linkRepo).saveAll(captor.capture());
+        assertEquals("SCH-B", captor.getValue().get(0).getSchoolId());
+        assertEquals(7L, captor.getValue().get(0).getConfigId());
+    }
+
+    @Test
     @DisplayName("create — DataIntegrityViolationException 转为「该区县已存在配置」")
     void dataIntegrityViolationBecomesDuplicateMessage() {
         when(repo.save(any(RegionWelcomeConfig.class)))
@@ -379,7 +456,7 @@ class RegionWelcomeConfigServiceSaveTest {
     }
 
     @Test
-    @DisplayName("delete — 删除封面 key 并删记录")
+    @DisplayName("delete — 删子表行、封面 key 与记录")
     void deleteRemovesCoverKeyAndRow() {
         RegionWelcomeConfig cfg = RegionWelcomeConfig.builder()
             .id(2L).regionCity(CITY).regionDistrict(DISTRICT)
@@ -388,6 +465,7 @@ class RegionWelcomeConfigServiceSaveTest {
 
         service.delete(2L);
 
+        verify(linkRepo).deleteByConfigId(2L);
         verify(storage).deleteByKey("mp-covers/x.jpg");
         verify(repo).delete(cfg);
     }

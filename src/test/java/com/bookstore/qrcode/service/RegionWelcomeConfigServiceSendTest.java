@@ -2,6 +2,7 @@ package com.bookstore.qrcode.service;
 
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
 import com.bookstore.qrcode.repository.RegionWelcomeConfigRepository;
+import com.bookstore.qrcode.repository.RegionWelcomeConfigSchoolRepository;
 import com.bookstore.qrcode.wecom.WecomApiClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +16,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,6 +36,7 @@ class RegionWelcomeConfigServiceSendTest {
     private static final String DISTRICT = "禅城区";
 
     @Mock private RegionWelcomeConfigRepository repo;
+    @Mock private RegionWelcomeConfigSchoolRepository linkRepo;
     @Mock private FileStorageService storage;
     @Mock private WecomApiClient wecomApi;
 
@@ -72,17 +73,16 @@ class RegionWelcomeConfigServiceSendTest {
     // ==================== resolve ====================
 
     @Test
-    @DisplayName("resolve — 学校行覆盖区县行，卡取学校那条")
+    @DisplayName("resolve — 学校专属配置覆盖区县通用，卡取学校那条")
     void resolvePrefersSchoolRow() {
         RegionWelcomeConfig school = RegionWelcomeConfig.builder()
-            .id(20L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("SCH-A")
+            .id(20L).regionCity(CITY).regionDistrict(DISTRICT)
             .welcomeText("A校欢迎").enabled(true).build();
         RegionWelcomeConfig district = RegionWelcomeConfig.builder()
-            .id(21L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("")
+            .id(21L).regionCity(CITY).regionDistrict(DISTRICT)
             .welcomeText("区县欢迎").mpAppid("wx-x").build();
-        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
-        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
-            .thenReturn(Optional.of(district));
+        when(repo.findEnabledBySchoolId("SCH-A")).thenReturn(List.of(school));
+        when(repo.findDistrictGenericEnabled(CITY, DISTRICT)).thenReturn(List.of(district));
 
         var r = service.resolve(CITY, DISTRICT, "SCH-A").orElseThrow();
         assertSame(school, r.cardConfig());
@@ -90,30 +90,28 @@ class RegionWelcomeConfigServiceSendTest {
     }
 
     @Test
-    @DisplayName("resolve — 学校行文案留空回退区县文案")
+    @DisplayName("resolve — 学校配置文案留空回退区县文案")
     void resolveSchoolBlankTextFallsBackToDistrictText() {
         RegionWelcomeConfig school = RegionWelcomeConfig.builder()
-            .id(22L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("SCH-A").enabled(true).build();
+            .id(22L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
         RegionWelcomeConfig district = RegionWelcomeConfig.builder()
-            .id(23L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("").welcomeText("区县欢迎").build();
-        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
-        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
-            .thenReturn(Optional.of(district));
+            .id(23L).regionCity(CITY).regionDistrict(DISTRICT).welcomeText("区县欢迎").build();
+        when(repo.findEnabledBySchoolId("SCH-A")).thenReturn(List.of(school));
+        when(repo.findDistrictGenericEnabled(CITY, DISTRICT)).thenReturn(List.of(district));
 
         assertEquals("区县欢迎", service.resolve(CITY, DISTRICT, "SCH-A").orElseThrow().welcomeText());
     }
 
     @Test
-    @DisplayName("resolve — 无 schoolId 时回退区县行")
+    @DisplayName("resolve — 无 schoolId 时回退区县通用")
     void resolveWithoutSchoolIdUsesDistrictRow() {
         RegionWelcomeConfig district = RegionWelcomeConfig.builder()
-            .id(24L).regionCity(CITY).regionDistrict(DISTRICT).schoolId("").welcomeText("区县欢迎").build();
-        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
-            .thenReturn(Optional.of(district));
+            .id(24L).regionCity(CITY).regionDistrict(DISTRICT).welcomeText("区县欢迎").build();
+        when(repo.findDistrictGenericEnabled(CITY, DISTRICT)).thenReturn(List.of(district));
 
         var r = service.resolve(" 佛山市 ", "禅城区 ", null).orElseThrow();
         assertSame(district, r.cardConfig());
-        verify(repo, never()).findBySchoolIdAndEnabledTrue(any());
+        verify(repo, never()).findEnabledBySchoolId(any());
     }
 
     @Test
@@ -126,21 +124,20 @@ class RegionWelcomeConfigServiceSendTest {
     @Test
     @DisplayName("resolve — 仓储异常返回 empty 不冒泡")
     void resolveRepositoryExceptionReturnsEmpty() {
-        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(CITY, DISTRICT, ""))
+        when(repo.findDistrictGenericEnabled(CITY, DISTRICT))
             .thenThrow(new RuntimeException("db down"));
         assertTrue(service.resolve(CITY, DISTRICT, "SCH-A").isEmpty());
     }
 
     @Test
-    @DisplayName("resolve — 学校改地区后仍按 schoolId 命中该校行")
+    @DisplayName("resolve — 学校改地区后仍按 schoolId 命中该校配置")
     void resolveMatchesSchoolBySchoolIdRegardlessOfDistrict() {
         RegionWelcomeConfig school = RegionWelcomeConfig.builder()
-            .id(25L).regionCity("佛山市").regionDistrict("禅城区").schoolId("SCH-A")
+            .id(25L).regionCity("佛山市").regionDistrict("禅城区")
             .welcomeText("A校文案").enabled(true).build();
-        when(repo.findBySchoolIdAndEnabledTrue("SCH-A")).thenReturn(Optional.of(school));
-        // 活码已改到南海区，该区县无通用行
-        when(repo.findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue("佛山市", "南海区", ""))
-            .thenReturn(Optional.empty());
+        when(repo.findEnabledBySchoolId("SCH-A")).thenReturn(List.of(school));
+        // 活码已改到南海区，该区县无通用配置
+        when(repo.findDistrictGenericEnabled("佛山市", "南海区")).thenReturn(List.of());
 
         var r = service.resolve("佛山市", "南海区", "SCH-A").orElseThrow();
         assertSame(school, r.cardConfig());

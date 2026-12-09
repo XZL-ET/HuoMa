@@ -50,6 +50,7 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
 
     @Autowired private QrCodeRepository qrCodeRepo;
     @Autowired private RegionWelcomeConfigRepository regionRepo;
+    @Autowired private RegionWelcomeConfigSchoolRepository regionSchoolRepo;
     @Autowired private FormTemplateRepository formTemplateRepo;
     @Autowired private QrCodeGroupRepository groupRepo;
     @Autowired private CustomerRepository customerRepo;
@@ -66,7 +67,8 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
 
         schoolIdSeq = 0;
 
-        // region 配置先清，随后清活码及其它关联表，保证测试隔离
+        // region 配置先清（含学校子表），随后清活码及其它关联表，保证测试隔离
+        regionSchoolRepo.deleteAll();
         regionRepo.deleteAll();
         qrCodeRepo.deleteAll();
         formTemplateRepo.deleteAll();
@@ -215,13 +217,13 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("学校行覆盖区县行文案与卡")
+    @DisplayName("学校专属配置覆盖区县通用文案与卡")
     void schoolRowOverridesDistrict() throws Exception {
         FormTemplate tpl = seedFormTemplate();
         QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());           // schoolId=SCH-RW-1
-        regionRepo.save(cardConfig().schoolId("").welcomeText("区县文案").build());
-        regionRepo.save(cardConfig().schoolId(qr.getSchoolId()).schoolName("XX学校")
-            .welcomeText("学校文案").build());
+        regionRepo.save(cardConfig().welcomeText("区县文案").build());   // 区县通用
+        RegionWelcomeConfig school = regionRepo.save(cardConfig().welcomeText("学校文案").build());
+        linkSchool(school, qr.getSchoolId(), "XX学校");
 
         processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
 
@@ -231,15 +233,15 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("学校行无卡 → 即使区县行有卡也不发卡")
+    @DisplayName("学校配置无卡 → 即使区县通用有卡也不发卡")
     void schoolWithoutCardSuppressesDistrictCard() throws Exception {
         FormTemplate tpl = seedFormTemplate();
         QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
-        regionRepo.save(cardConfig().schoolId("").build());                      // 区县：有卡
-        regionRepo.save(RegionWelcomeConfig.builder()
+        regionRepo.save(cardConfig().build());                      // 区县通用：有卡
+        RegionWelcomeConfig school = regionRepo.save(RegionWelcomeConfig.builder()
             .regionCity("佛山市").regionDistrict("禅城区")
-            .schoolId(qr.getSchoolId()).schoolName("XX学校")
-            .welcomeText("学校文案").enabled(true).build());                      // 学校：无卡
+            .welcomeText("学校文案").enabled(true).build());         // 学校：无卡
+        linkSchool(school, qr.getSchoolId(), "XX学校");
 
         processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
 
@@ -250,20 +252,42 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("学校行文案留空 → 用区县文案，学校卡生效")
+    @DisplayName("学校配置文案留空 → 用区县文案，学校卡生效")
     void schoolBlankTextInheritsDistrictText() throws Exception {
         FormTemplate tpl = seedFormTemplate();
         QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
-        regionRepo.save(cardConfig().schoolId("").mpAppid(null).mpPicMediaId(null)
+        regionRepo.save(cardConfig().mpAppid(null).mpPicMediaId(null)
             .mpMediaUploadedAt(null).welcomeText("区县文案").build());
-        regionRepo.save(cardConfig().schoolId(qr.getSchoolId()).schoolName("XX学校")
-            .welcomeText(null).build());
+        RegionWelcomeConfig school = regionRepo.save(cardConfig().welcomeText(null).build());
+        linkSchool(school, qr.getSchoolId(), "XX学校");
 
         processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
 
         ArgumentCaptor<List<Map<String,Object>>> cap = ArgumentCaptor.forClass(List.class);
         verify(wecomApi).sendWelcomeMsg(eq("wc"), eq("区县文案"), cap.capture());
         assertEquals(2, cap.getValue().size());
+    }
+
+    @Test
+    @DisplayName("一条配置挂多校 → 任一所命中同一配置")
+    void oneConfigLinkedToMultipleSchools() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr1 = seedQrCode("原1", tpl.getId());
+        QrCode qr2 = seedQrCode("原2", tpl.getId());
+        RegionWelcomeConfig shared = regionRepo.save(cardConfig().welcomeText("多校文案").build());
+        linkSchool(shared, qr1.getSchoolId(), "XX学校1");
+        linkSchool(shared, qr2.getSchoolId(), "XX学校2");
+
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-m1", "u1", qr1.getId(), "101", "wc"));
+        processEventMethod.invoke(outboundWorker,
+            buildEventJson("wm-ext-m2", "u1", qr2.getId(), "102", "wc"));
+
+        ArgumentCaptor<List<Map<String,Object>>> cap = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi, times(2)).sendWelcomeMsg(eq("wc"), eq("多校文案"), cap.capture());
+        for (List<Map<String,Object>> attachments : cap.getAllValues()) {
+            assertEquals(2, attachments.size());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -303,6 +327,12 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
             .mpPicMediaId("MEDIA1")
             .mpMediaUploadedAt(LocalDateTime.now().minusHours(1))
             .enabled(true);
+    }
+
+    /** 把某条配置挂到指定学校（子表一行）。 */
+    private void linkSchool(RegionWelcomeConfig cfg, String schoolId, String schoolName) {
+        regionSchoolRepo.save(RegionWelcomeConfigSchool.builder()
+            .configId(cfg.getId()).schoolId(schoolId).schoolName(schoolName).build());
     }
 
     private String eventWithQrAndWelcomeCode(Long qrCodeId, String welcomeCode) throws Exception {

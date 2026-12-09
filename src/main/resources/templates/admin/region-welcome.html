@@ -41,7 +41,7 @@
                     <tr th:each="row : ${configs}">
                         <td th:text="${row.config.regionCity}"></td>
                         <td th:text="${row.config.regionDistrict}"></td>
-                        <td th:text="${row.config.schoolName != null and !row.config.schoolName.isEmpty() ? row.config.schoolName : '（区县通用）'}"></td>
+                        <td th:text="${row.schoolNamesDisplay}"></td>
                         <td>
                             <span class="badge"
                                   th:classappend="${row.config.enabled ? 'bg-success' : 'bg-secondary'}"
@@ -133,21 +133,10 @@
                                      style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
                             </div>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label">学校（可选）</label>
-                            <div class="combo-box region-school-combo position-relative">
-                                <input type="text" class="form-control combo-input pe-5"
-                                       placeholder="点击选择或输入搜索…" autocomplete="off">
-                                <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
-                                      style="pointer-events:none;z-index:5;">▼</span>
-                                <select name="schoolId" class="d-none">
-                                    <option value="">（全区县通用，不选学校）</option>
-                                </select>
-                                <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
-                                     style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
-                                <button type="button" class="btn btn-link btn-sm p-0 mt-1 region-school-clear"
-                                        style="font-size:.8rem;">改为区县通用</button>
-                            </div>
+                        <div class="col-12">
+                            <label class="form-label">学校（可多选；不选则为区县通用）</label>
+                            <div class="region-school-checks border rounded p-2" style="min-height:42px;"></div>
+                            <div class="form-text">勾选后该配置只对这些学校生效；不勾选即对全区县生效。某校只能归属一条配置。</div>
                         </div>
                         <div class="col-12">
                             <label class="form-label">欢迎语（覆盖默认文案，可留空）</label>
@@ -241,26 +230,11 @@
                                          style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
                                 </div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label">学校（可选）</label>
-                                <div class="combo-box region-school-combo position-relative">
-                                    <input type="text" class="form-control combo-input pe-5"
-                                           th:value="${row.config.schoolName}"
-                                           placeholder="点击选择或输入搜索…" autocomplete="off">
-                                    <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
-                                          style="pointer-events:none;z-index:5;">▼</span>
-                                    <select name="schoolId" class="d-none">
-                                        <option value="">（全区县通用，不选学校）</option>
-                                        <option th:if="${row.config.schoolId != null and !row.config.schoolId.isEmpty()}"
-                                                th:value="${row.config.schoolId}"
-                                                th:text="${row.config.schoolName != null ? row.config.schoolName : row.config.schoolId}"
-                                                th:selected="true"></option>
-                                    </select>
-                                    <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
-                                         style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
-                                    <button type="button" class="btn btn-link btn-sm p-0 mt-1 region-school-clear"
-                                            style="font-size:.8rem;">改为区县通用</button>
-                                </div>
+                            <div class="col-12">
+                                <label class="form-label">学校（可多选；不选则为区县通用）</label>
+                                <div class="region-school-checks border rounded p-2" style="min-height:42px;"
+                                     th:attr="data-selected=${row.schoolIdsCsv}"></div>
+                                <div class="form-text">勾选后该配置只对这些学校生效；不勾选即对全区县生效。</div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label">欢迎语（可留空则沿用默认文案）</label>
@@ -360,10 +334,10 @@
                 var page = form.querySelector('[name="mpPage"]');
                 var title = form.querySelector('[name="mpTitle"]');
                 var cover = form.querySelector('[name="cover"]');
-                var school = form.querySelector('[name="schoolId"]');
+                var schoolsChecked = form.querySelectorAll('input[name="schoolId"]:checked').length > 0;
                 var noCover = !cover || !cover.files || cover.files.length === 0;
-                // 选了学校即视为有内容：学校作用域行即使文案/卡全空也有意义（抑制区县通用卡）。
-                if (isEmpty(school) && isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
+                // 勾了学校即视为有内容：学校专属行即使文案/卡全空也有意义（抑制区县通用卡）。
+                if (!schoolsChecked && isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
                     if (!confirm('该配置不会改变任何内容，仍要保存吗？')) {
                         e.preventDefault();
                     }
@@ -435,100 +409,69 @@
     })();
     </script>
     <script>
-    // 区县→学校联动：学校候选只保留所选区县下真实存在的学校，避免跨区选错。
+    // 城市/区县 → 学校多选：只列出所选区县下真实存在的学校（学校主数据，未删除）。
+    // 不勾选任何学校即提交为空 → 区县通用配置。
     (function() {
         var MAP = window.REGION_SCHOOLS || {};
-        var PLACEHOLDER = '（全区县通用，不选学校）';
 
-        function fillSchool(schoolBox, city, district, keepValue) {
-            var sel = schoolBox.querySelector('select');
-            var input = schoolBox.querySelector('.combo-input');
-            if (!sel) return;
-            var current = keepValue ? sel.value : '';
-            var currentText = '';
-            if (current && sel.selectedIndex >= 0 && sel.options[sel.selectedIndex]) {
-                currentText = sel.options[sel.selectedIndex].textContent.trim();
-            }
-
-            // 保留第一个占位 option，清掉其余
-            while (sel.options.length > 1) {
-                sel.remove(1);
-            }
-            sel.options[0].text = PLACEHOLDER;
-
+        function schoolList(city, district) {
             var byCity = (city && MAP[city]) || {};
-            var list = (byCity[district] || []).slice();
-            var hasCurrent = false;
-            list.forEach(function(s) {
-                var o = document.createElement('option');
-                o.value = s.id;
-                o.textContent = s.name;
-                sel.appendChild(o);
-                if (current && s.id === current) hasCurrent = true;
-            });
-
-            // 编辑态：当前值即使已不在候选里（学校活码被删）也保留，避免误清空
-            if (current && !hasCurrent) {
-                var o = document.createElement('option');
-                o.value = current;
-                o.textContent = currentText || current;
-                sel.appendChild(o);
-            }
-
-            if (keepValue && current) {
-                sel.value = current;
-                if (input && sel.options[sel.selectedIndex]) {
-                    input.value = sel.options[sel.selectedIndex].textContent.trim();
-                }
-            } else {
-                sel.value = '';
-                if (input) input.value = '';
-            }
+            return (byCity[district] || []).slice();
         }
 
-        document.querySelectorAll('.region-school-combo').forEach(function(schoolBox) {
-            var row = schoolBox.closest('.row');
-            if (!row) return;
-            var districtBox = row.querySelector('.region-district-combo');
-            if (!districtBox) return;
-            var cityBox = row.querySelector('.region-city-combo');
-            var districtSel = districtBox.querySelector('select');
-            var citySel = cityBox ? cityBox.querySelector('select') : null;
-            if (!districtSel) return;
-
-            // 初始：编辑模态框按当前城市/区县过滤并预选当前学校；新增模态框均为空
-            fillSchool(schoolBox, citySel ? citySel.value : '', districtSel.value, true);
-
-            districtSel.addEventListener('change', function() {
-                fillSchool(schoolBox, citySel ? citySel.value : '', districtSel.value, false);
+        function rebuild(box, city, district, selected) {
+            box.innerHTML = '';
+            var list = schoolList(city, district);
+            if (!list.length) {
+                var empty = document.createElement('div');
+                empty.className = 'text-muted small';
+                empty.textContent = (city && district)
+                    ? '该区县下暂无学校，保存即为区县通用' : '请先选择城市和区县';
+                box.appendChild(empty);
+                return;
+            }
+            list.forEach(function(s) {
+                var wrap = document.createElement('label');
+                wrap.className = 'form-check d-inline-block me-3 mb-0';
+                var cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.className = 'form-check-input me-1';
+                cb.name = 'schoolId';
+                cb.value = s.id;
+                if (selected.indexOf(s.id) >= 0) { cb.checked = true; }
+                var span = document.createElement('span');
+                span.className = 'form-check-label';
+                span.textContent = s.name;
+                wrap.appendChild(cb);
+                wrap.appendChild(span);
+                box.appendChild(wrap);
             });
+        }
 
-            // 城市变化会重置区县，同步清空学校（保留占位）
+        document.querySelectorAll('.region-school-checks').forEach(function(box) {
+            var row = box.closest('.row');
+            if (!row) return;
+            var cityBox = row.querySelector('.region-city-combo');
+            var districtBox = row.querySelector('.region-district-combo');
+            var citySel = cityBox ? cityBox.querySelector('select') : null;
+            var districtSel = districtBox ? districtBox.querySelector('select') : null;
+            var initial = (box.getAttribute('data-selected') || '')
+                .split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+
+            // 初始：编辑模态框预勾当前学校；新增模态框为空
+            rebuild(box, citySel ? citySel.value : '',
+                districtSel ? districtSel.value : '', initial);
+
             if (citySel) {
                 citySel.addEventListener('change', function() {
-                    fillSchool(schoolBox, citySel.value, '', false);
+                    // 城市变化会重置区县，学校列表随之清空重算
+                    rebuild(box, citySel.value,
+                        districtSel ? districtSel.value : '', []);
                 });
             }
-
-            // 清除控件：显式回退到「区县通用」行。
-            // 共享 combo JS 会过滤掉 value 为空的 option（readOptions），占位项无法从下拉中点选，
-            // 故在页内补一个按钮直接重置 select 值并清空输入框，提交时 schoolId="" → 区县通用行。
-            var clearBtn = schoolBox.querySelector('.region-school-clear');
-            if (clearBtn) {
-                clearBtn.addEventListener('click', function() {
-                    var sel = schoolBox.querySelector('select');
-                    var input = schoolBox.querySelector('.combo-input');
-                    if (sel) {
-                        sel.value = '';
-                        // 通知外部监听者（如有），保持状态一致
-                        sel.dispatchEvent(new Event('change', {bubbles: true}));
-                    }
-                    if (input) {
-                        // 输入框清空并改占位文案，使组合框直观显示为「区县通用」；
-                        // 共享 blur 兜底会把不匹配的输入回退到空值选项，空串可稳定保留。
-                        input.value = '';
-                        input.setAttribute('placeholder', PLACEHOLDER);
-                    }
+            if (districtSel) {
+                districtSel.addEventListener('change', function() {
+                    rebuild(box, citySel ? citySel.value : '', districtSel.value, []);
                 });
             }
         });

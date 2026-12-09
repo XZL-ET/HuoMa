@@ -1,6 +1,7 @@
 package com.bookstore.qrcode.controller;
 
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.entity.RegionWelcomeConfigSchool;
 import com.bookstore.qrcode.entity.School;
 import com.bookstore.qrcode.repository.QrCodeRepository;
 import com.bookstore.qrcode.repository.SchoolRepository;
@@ -21,11 +22,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 管理后台：地区欢迎语与小程序卡配置页面。
  *
- * <p>按「城市 + 区县」维护覆盖用欢迎语与可选的企微小程序卡；封面文件即时预上传企微临时素材。
+ * <p>按「城市 + 区县」维护覆盖用欢迎语与可选的企微小程序卡；一条配置可勾选多所学校，
+ * 不勾选即为区县通用。封面文件即时预上传企微临时素材。
  * 校验全部下沉到 {@link RegionWelcomeConfigService}，控制器只负责绑定表单、跳转与提示。</p>
  *
  * @author Bookstore Dev
@@ -42,16 +45,36 @@ public class RegionWelcomeController {
     private final SchoolRepository schoolRepo;
 
     /**
-     * 列表行：配置实体 + 素材新鲜度状态 + 卡配置是否不完整，供模板渲染徽章。
+     * 列表行：配置实体 + 素材新鲜度 + 卡配置是否不完整 + 关联学校。
      */
     public record Row(RegionWelcomeConfig config, RegionWelcomeConfigService.MediaStatus status,
-                      boolean cardIncomplete) {}
+                      boolean cardIncomplete, List<RegionWelcomeConfigSchool> schools,
+                      String schoolNamesDisplay, String schoolIdsCsv) {}
 
     @GetMapping
     public String list(Model model) {
-        List<Row> configs = service.findAll().stream()
-            .map(c -> new Row(c, service.mediaStatus(c), service.cardConfigIncomplete(c)))
+        List<RegionWelcomeConfig> all = service.findAll();
+        Map<Long, List<RegionWelcomeConfigSchool>> schoolsByConfig = all.isEmpty()
+            ? Map.of()
+            : service.schoolsOf(all.stream().map(RegionWelcomeConfig::getId).toList()).stream()
+                .collect(Collectors.groupingBy(RegionWelcomeConfigSchool::getConfigId));
+        List<Row> configs = all.stream()
+            .map(c -> {
+                List<RegionWelcomeConfigSchool> schools =
+                    schoolsByConfig.getOrDefault(c.getId(), List.of());
+                String display = schools.isEmpty()
+                    ? "（区县通用）"
+                    : schools.stream()
+                        .map(RegionWelcomeConfigSchool::getSchoolName)
+                        .collect(Collectors.joining("、"));
+                String idsCsv = schools.stream()
+                    .map(RegionWelcomeConfigSchool::getSchoolId)
+                    .collect(Collectors.joining(","));
+                return new Row(c, service.mediaStatus(c), service.cardConfigIncomplete(c),
+                    schools, display, idsCsv);
+            })
             .toList();
+
         List<String> cities = qrCodeRepo.findDistinctRegionCity();
         List<String> districts = qrCodeRepo.findDistinctRegionDistrict();
 
@@ -106,15 +129,14 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "") String mpPage,
                          @RequestParam(defaultValue = "") String mpTitle,
                          @RequestParam(defaultValue = "false") boolean enabled,
-                         @RequestParam(defaultValue = "") String schoolId,
+                         @RequestParam(value = "schoolId", required = false) List<String> schoolIds,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
                          RedirectAttributes redirect) {
         try {
-            String schoolName = resolveSchoolName(schoolId);
             RegionWelcomeConfigService.SaveResult result = service.create(
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    schoolId, schoolName));
+                    resolveSchools(schoolIds, Map.of())));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -131,15 +153,17 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "") String mpPage,
                          @RequestParam(defaultValue = "") String mpTitle,
                          @RequestParam(defaultValue = "false") boolean enabled,
-                         @RequestParam(defaultValue = "") String schoolId,
+                         @RequestParam(value = "schoolId", required = false) List<String> schoolIds,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
                          RedirectAttributes redirect) {
         try {
-            String schoolName = resolveSchoolName(schoolId);
+            Map<String, String> fallback = service.schoolsOf(id).stream()
+                .collect(Collectors.toMap(RegionWelcomeConfigSchool::getSchoolId,
+                    RegionWelcomeConfigSchool::getSchoolName));
             RegionWelcomeConfigService.SaveResult result = service.update(id,
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    schoolId, schoolName));
+                    resolveSchools(schoolIds, fallback)));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -148,18 +172,36 @@ public class RegionWelcomeController {
     }
 
     /**
-     * 按 schoolId 反查校名；空串表示区县通用行，直接返回空串。
+     * 将提交的 schoolId 列表反查为 {id, name}；空列表表示区县通用。
+     *
+     * <p>校名优先取学校主数据（未删除）；主数据缺失时回退到该配置已有的关联名，
+     * 避免学校主数据被删后编辑其余字段被卡住。两处都没有才视为未知学校。</p>
      *
      * @throws IllegalArgumentException 学校不存在（由调用处 try/catch 转为 error flash）
      */
-    private String resolveSchoolName(String schoolId) {
-        if (schoolId == null || schoolId.isBlank()) {
-            return "";
+    private List<RegionWelcomeConfigService.SchoolRef> resolveSchools(
+            List<String> schoolIds, Map<String, String> fallback) {
+        if (schoolIds == null || schoolIds.isEmpty()) {
+            return List.of();
         }
-        return schoolRepo.findBySchoolIdAndDeletedFalse(schoolId)
-            .map(School::getSchoolName)
-            .filter(name -> name != null && !name.isBlank())
-            .orElseThrow(() -> new IllegalArgumentException("学校不存在：" + schoolId));
+        Map<String, String> names = new LinkedHashMap<>();
+        for (String raw : schoolIds) {
+            String sid = raw == null ? "" : raw.trim();
+            if (sid.isEmpty() || names.containsKey(sid)) {
+                continue;
+            }
+            String name = schoolRepo.findBySchoolIdAndDeletedFalse(sid)
+                .map(School::getSchoolName)
+                .filter(n -> n != null && !n.isBlank())
+                .orElseGet(() -> fallback.get(sid));
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("学校不存在：" + sid);
+            }
+            names.put(sid, name);
+        }
+        return names.entrySet().stream()
+            .map(e -> new RegionWelcomeConfigService.SchoolRef(e.getKey(), e.getValue()))
+            .toList();
     }
 
     @PostMapping("/{id}/delete")

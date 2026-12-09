@@ -394,8 +394,6 @@ CREATE TABLE IF NOT EXISTS region_welcome_config (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     region_city VARCHAR(50) NOT NULL COMMENT '城市',
     region_district VARCHAR(50) NOT NULL COMMENT '区县',
-    school_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '学校ID，空=区县通用',
-    school_name VARCHAR(128) COMMENT '学校名称（展示用）',
     welcome_text VARCHAR(500) COMMENT '覆盖用欢迎语文案',
     mp_appid VARCHAR(64) COMMENT '小程序 appid',
     mp_page VARCHAR(512) COMMENT '小程序落地页',
@@ -407,10 +405,18 @@ CREATE TABLE IF NOT EXISTS region_welcome_config (
     enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '启用开关',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_region_welcome (region_city, region_district, school_id),
-    INDEX idx_rwc_city (region_city),
-    INDEX idx_rwc_school (school_id)
+    INDEX idx_rwc_city (region_city)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='地区欢迎语与小程序卡配置';
+
+-- region_welcome_config_school：地区欢迎语配置 ↔ 学校关联（一条配置可挂多校；无行=区县通用）
+CREATE TABLE IF NOT EXISTS region_welcome_config_school (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    config_id BIGINT NOT NULL COMMENT '所属地区欢迎语配置ID',
+    school_id VARCHAR(64) NOT NULL COMMENT '学校ID（全局唯一）',
+    school_name VARCHAR(128) NOT NULL COMMENT '学校名称（展示用）',
+    UNIQUE KEY uk_rwcs_school (school_id),
+    INDEX idx_rwcs_config (config_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='地区欢迎语配置↔学校关联';
 
 -- qr_rotate_log：活码轮换/扩容日志
 CREATE TABLE IF NOT EXISTS qr_rotate_log (

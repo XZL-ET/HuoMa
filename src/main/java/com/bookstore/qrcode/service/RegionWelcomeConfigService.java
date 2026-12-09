@@ -1,7 +1,9 @@
 package com.bookstore.qrcode.service;
 
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.entity.RegionWelcomeConfigSchool;
 import com.bookstore.qrcode.repository.RegionWelcomeConfigRepository;
+import com.bookstore.qrcode.repository.RegionWelcomeConfigSchoolRepository;
 import com.bookstore.qrcode.wecom.WecomApiClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collection;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +27,9 @@ import java.util.Set;
  *
  * <p>刻意不在类上加 {@code @Transactional}：封面与字段需要先落库，
  * 即便后续企微素材上传失败，用户仍可通过「重新上传封面」补传，而不会整体回滚。</p>
+ *
+ * <p>学校作用域用子表 {@link RegionWelcomeConfigSchool} 表达：一条配置可挂多所学校，
+ * 不挂任何学校即为「区县通用」。某校至多隶属于一条配置（{@code school_id} 全局唯一）。</p>
  *
  * @author Bookstore Dev
  * @since 2026-12-01
@@ -68,8 +74,12 @@ public class RegionWelcomeConfigService {
     }
 
     private final RegionWelcomeConfigRepository repository;
+    private final RegionWelcomeConfigSchoolRepository linkRepository;
     private final FileStorageService fileStorageService;
     private final WecomApiClient wecomApiClient;
+
+    /** 表单携带的学校项（ID + 展示名）。 */
+    public record SchoolRef(String schoolId, String schoolName) {}
 
     /**
      * 保存表单。
@@ -82,12 +92,11 @@ public class RegionWelcomeConfigService {
      * @param mpTitle        小程序卡标题
      * @param enabled        启用开关，null 视为 true
      * @param cover          封面文件，可为空
-     * @param schoolId       学校ID（全局唯一），空串表示区县通用行
-     * @param schoolName     学校名称，仅用于展示
+     * @param schools        关联学校列表，空表示区县通用
      */
     public record ConfigForm(String regionCity, String regionDistrict, String welcomeText,
                              String mpAppid, String mpPage, String mpTitle, Boolean enabled,
-                             MultipartFile cover, String schoolId, String schoolName) {
+                             MultipartFile cover, List<SchoolRef> schools) {
     }
 
     /**
@@ -113,8 +122,6 @@ public class RegionWelcomeConfigService {
             .mpPage(form.mpPage())
             .mpTitle(form.mpTitle())
             .enabled(enabled)
-            .schoolId(form.schoolId())
-            .schoolName(form.schoolName())
             .build();
 
         boolean hasNewCover = hasCover(form.cover());
@@ -125,6 +132,7 @@ public class RegionWelcomeConfigService {
         }
 
         cfg = saveConfig(cfg);
+        replaceSchools(cfg.getId(), form.schools());
 
         boolean mediaUploadFailed = hasNewCover && !uploadMedia(cfg);
         return new SaveResult(cfg, mediaUploadFailed);
@@ -152,13 +160,12 @@ public class RegionWelcomeConfigService {
         cfg.setMpAppid(form.mpAppid());
         cfg.setMpPage(form.mpPage());
         cfg.setMpTitle(form.mpTitle());
-        cfg.setSchoolId(form.schoolId());
-        cfg.setSchoolName(form.schoolName());
         if (form.enabled() != null) {
             cfg.setEnabled(form.enabled());
         }
 
         cfg = saveConfig(cfg);
+        replaceSchools(id, form.schools());
 
         if (oldCoverKey != null) {
             fileStorageService.deleteByKey(oldCoverKey);
@@ -170,6 +177,7 @@ public class RegionWelcomeConfigService {
 
     public void delete(Long id) {
         RegionWelcomeConfig cfg = get(id);
+        linkRepository.deleteByConfigId(id);
         fileStorageService.deleteByKey(cfg.getMpCoverKey());
         repository.delete(cfg);
     }
@@ -196,20 +204,30 @@ public class RegionWelcomeConfigService {
             .orElseThrow(() -> new IllegalArgumentException("配置不存在"));
     }
 
+    /** 某条配置关联的学校行。 */
+    public List<RegionWelcomeConfigSchool> schoolsOf(Long configId) {
+        return linkRepository.findByConfigId(configId);
+    }
+
+    /** 批量取多条配置的学校行，列表页一次装配。 */
+    public List<RegionWelcomeConfigSchool> schoolsOf(Collection<Long> configIds) {
+        return linkRepository.findByConfigIdIn(configIds);
+    }
+
     // ==================== 发送查询 ====================
 
     /** 发送查询结果：卡取命中的那一条，文案学校留空则回退区县。 */
     public record ResolvedWelcome(RegionWelcomeConfig cardConfig, String welcomeText) {}
 
     /**
-     * 解析加好友应使用的欢迎语与小程序卡配置：学校行优先、回退区县通用行。
+     * 解析加好友应使用的欢迎语与小程序卡配置：学校专属配置优先、回退区县通用配置。
      *
      * <p>城市或区县 trim 后为空时直接返回空且不查库；查询异常按未命中处理并记录警告，
      * 不向上抛出，避免影响加好友主流程。</p>
      *
      * @param regionCity     城市
      * @param regionDistrict 区县
-     * @param schoolId       学校ID，为空表示使用区县通用行
+     * @param schoolId       学校ID，为空表示使用区县通用配置
      * @return 命中的配置与文案，未命中返回 empty
      */
     public Optional<ResolvedWelcome> resolve(String regionCity, String regionDistrict, String schoolId) {
@@ -220,11 +238,10 @@ public class RegionWelcomeConfigService {
             return Optional.empty();
         }
         try {
-            RegionWelcomeConfig districtCfg = repository
-                .findByRegionCityAndRegionDistrictAndSchoolIdAndEnabledTrue(city, district, "")
-                .orElse(null);
+            RegionWelcomeConfig districtCfg = firstOrNull(
+                repository.findDistrictGenericEnabled(city, district));
             RegionWelcomeConfig schoolCfg = hasText(sid)
-                ? repository.findBySchoolIdAndEnabledTrue(sid).orElse(null)
+                ? firstOrNull(repository.findEnabledBySchoolId(sid))
                 : null;
             if (schoolCfg != null) {
                 String text = hasText(schoolCfg.getWelcomeText())
@@ -432,18 +449,29 @@ public class RegionWelcomeConfigService {
         }
     }
 
+    /**
+     * 重设某条配置的学校行：先清空旧行，再写入新行（空列表 = 区县通用）。
+     */
+    private void replaceSchools(Long configId, List<SchoolRef> schools) {
+        linkRepository.deleteByConfigId(configId);
+        if (schools == null || schools.isEmpty()) {
+            return;
+        }
+        List<RegionWelcomeConfigSchool> rows = schools.stream()
+            .map(s -> RegionWelcomeConfigSchool.builder()
+                .configId(configId)
+                .schoolId(s.schoolId())
+                .schoolName(s.schoolName())
+                .build())
+            .toList();
+        linkRepository.saveAll(rows);
+    }
+
     // ==================== 校验 ====================
 
     private void validateForCreate(ConfigForm form, boolean enabled) {
         validateRequired(form);
-        if (hasText(form.schoolId())) {
-            if (repository.existsBySchoolId(form.schoolId())) {
-                throw new IllegalArgumentException("该学校已存在配置");
-            }
-        } else if (repository.existsByRegionCityAndRegionDistrictAndSchoolId(
-                form.regionCity(), form.regionDistrict(), "")) {
-            throw new IllegalArgumentException("该区县已存在配置");
-        }
+        validateSchoolScope(null, form);
         validateText(form);
         validateCover(form.cover());
         validateMiniProgramGroup(form, false, enabled);
@@ -452,17 +480,31 @@ public class RegionWelcomeConfigService {
     private void validateForUpdate(Long id, ConfigForm form, RegionWelcomeConfig existing,
                                    boolean effectiveEnabled) {
         validateRequired(form);
-        if (hasText(form.schoolId())) {
-            if (repository.existsBySchoolIdAndIdNot(form.schoolId(), id)) {
-                throw new IllegalArgumentException("该学校已存在配置");
-            }
-        } else if (repository.existsByRegionCityAndRegionDistrictAndSchoolIdAndIdNot(
-                form.regionCity(), form.regionDistrict(), "", id)) {
-            throw new IllegalArgumentException("该区县已存在配置");
-        }
+        validateSchoolScope(id, form);
         validateText(form);
         validateCover(form.cover());
         validateMiniProgramGroup(form, hasText(existing.getMpCoverKey()), effectiveEnabled);
+    }
+
+    /**
+     * 学校作用域校验：不挂学校时同区县至多一条通用配置；
+     * 挂学校时每校全局至多隶属于一条配置（编辑时排除自身）。
+     */
+    private void validateSchoolScope(Long excludeId, ConfigForm form) {
+        if (form.schools().isEmpty()) {
+            if (repository.countDistrictGeneric(form.regionCity(), form.regionDistrict(), excludeId) > 0) {
+                throw new IllegalArgumentException("该区县已存在配置");
+            }
+            return;
+        }
+        for (SchoolRef ref : form.schools()) {
+            boolean claimed = excludeId == null
+                ? linkRepository.existsBySchoolId(ref.schoolId())
+                : linkRepository.existsBySchoolIdAndConfigIdNot(ref.schoolId(), excludeId);
+            if (claimed) {
+                throw new IllegalArgumentException("该学校已存在配置：" + ref.schoolName());
+            }
+        }
     }
 
     private void validateRequired(ConfigForm form) {
@@ -534,9 +576,37 @@ public class RegionWelcomeConfigService {
             blankToNull(trim(form.mpTitle())),
             form.enabled(),
             form.cover(),
-            trimToEmpty(form.schoolId()),
-            blankToNull(trim(form.schoolName()))
+            normalizeSchools(form.schools())
         );
+    }
+
+    /**
+     * 去空白、去重（按 schoolId）后的学校列表；学校名为空时退回 schoolId，满足子表 NOT NULL。
+     */
+    private static List<SchoolRef> normalizeSchools(List<SchoolRef> schools) {
+        if (schools == null || schools.isEmpty()) {
+            return List.of();
+        }
+        Map<String, SchoolRef> byId = new LinkedHashMap<>();
+        for (SchoolRef ref : schools) {
+            if (ref == null) {
+                continue;
+            }
+            String sid = trimToEmpty(ref.schoolId());
+            if (sid.isEmpty()) {
+                continue;
+            }
+            String name = trim(ref.schoolName());
+            if (name == null || name.isEmpty()) {
+                name = sid;
+            }
+            byId.put(sid, new SchoolRef(sid, name));
+        }
+        return List.copyOf(byId.values());
+    }
+
+    private static RegionWelcomeConfig firstOrNull(List<RegionWelcomeConfig> list) {
+        return (list == null || list.isEmpty()) ? null : list.get(0);
     }
 
     private FileStorageService.StoredImage storeCover(MultipartFile cover) {

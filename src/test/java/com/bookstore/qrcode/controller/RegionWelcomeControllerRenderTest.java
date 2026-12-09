@@ -183,8 +183,55 @@ class RegionWelcomeControllerRenderTest {
         ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
             ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
         verify(service).create(cap.capture());
-        assertEquals("SCH-A", cap.getValue().schoolId());
-        assertEquals("A校", cap.getValue().schoolName());
+        assertEquals(List.of(new RegionWelcomeConfigService.SchoolRef("SCH-A", "A校")),
+            cap.getValue().schools());
+    }
+
+    @Test
+    @DisplayName("新增可多选学校，均按主数据反查校名")
+    void createBindsMultipleSchoolIds() throws Exception {
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-A"))
+            .thenReturn(Optional.of(School.builder().schoolId("SCH-A").schoolName("A校").build()));
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-B"))
+            .thenReturn(Optional.of(School.builder().schoolId("SCH-B").schoolName("B校").build()));
+        when(service.create(any()))
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+
+        mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
+                .param("schoolId", "SCH-A").param("schoolId", "SCH-B").param("enabled", "on"))
+            .andExpect(status().is3xxRedirection());
+
+        ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
+            ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
+        verify(service).create(cap.capture());
+        assertEquals(List.of(
+                new RegionWelcomeConfigService.SchoolRef("SCH-A", "A校"),
+                new RegionWelcomeConfigService.SchoolRef("SCH-B", "B校")),
+            cap.getValue().schools());
+    }
+
+    @Test
+    @DisplayName("更新时主数据缺失的学校回退到已有关联名，不阻断编辑")
+    void updateFallsBackToExistingLinkName() throws Exception {
+        when(service.schoolsOf(7L)).thenReturn(List.of(
+            com.bookstore.qrcode.entity.RegionWelcomeConfigSchool.builder()
+                .configId(7L).schoolId("SCH-A").schoolName("A校旧名").build()));
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-A")).thenReturn(Optional.empty());
+        when(service.update(eq(7L), any()))
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+
+        mockMvc.perform(multipart("/admin/region-welcome/7/update").with(csrf())
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
+                .param("schoolId", "SCH-A").param("enabled", "on"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/admin/region-welcome"));
+
+        ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
+            ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
+        verify(service).update(eq(7L), cap.capture());
+        assertEquals(List.of(new RegionWelcomeConfigService.SchoolRef("SCH-A", "A校旧名")),
+            cap.getValue().schools());
     }
 
     @Test
