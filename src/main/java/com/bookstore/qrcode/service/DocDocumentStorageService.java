@@ -52,6 +52,24 @@ public class DocDocumentStorageService {
         return fileStorage.storeDocument(pdf, DIR_CATALOG);
     }
 
+    /** 存储目录 PDF（字节）。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。 */
+    public FileStorageService.StoredFile storeCatalog(byte[] pdf) {
+        requireNonEmpty(pdf, "目录文件");
+        requireOss();
+        return fileStorage.storeGeneratedFile(pdf, DIR_CATALOG, "pdf");
+    }
+
+    /** 存储目录图片（PDF 转出的 PNG 或运营直接上传的 JPG/PNG），扩展名须为 png/jpg/jpeg。 */
+    public FileStorageService.StoredFile storeCatalogImage(byte[] image, String ext) {
+        requireNonEmpty(image, "目录图片");
+        String normalized = ext == null ? "" : ext.toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("png", "jpg", "jpeg").contains(normalized)) {
+            throw new IllegalArgumentException("目录图片格式不支持: " + normalized);
+        }
+        requireOss();
+        return fileStorage.storeGeneratedFile(image, DIR_CATALOG, normalized);
+    }
+
     /** 校验文书存储可用；OSS 未启用时抛 {@link DocStorageUnavailableException}。 */
     public void ensureAvailable() {
         requireOss();

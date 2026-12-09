@@ -153,7 +153,7 @@ class DocRegionConfigServiceTest {
             .variables("{\"policy_text\":\"政策A\"}")
             .build();
         when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
-        when(storageService.storeCatalog(any()))
+        when(storageService.storeCatalog(any(MultipartFile.class)))
             .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
         MockMultipartFile file = new MockMultipartFile(
             "file", "目录.PDF", "application/pdf", new byte[]{1, 2, 3});
@@ -187,7 +187,7 @@ class DocRegionConfigServiceTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("文件");
 
-        verify(storageService, never()).storeCatalog(any());
+        verify(storageService, never()).storeCatalog(any(MultipartFile.class));
     }
 
     @Test
@@ -196,7 +196,7 @@ class DocRegionConfigServiceTest {
         DocRegionConfig existing = DocRegionConfig.builder()
             .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true).build();
         when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
-        when(storageService.storeCatalog(any()))
+        when(storageService.storeCatalog(any(MultipartFile.class)))
             .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
         MultipartFile file = mock(MultipartFile.class);
         when(file.isEmpty()).thenReturn(false);
@@ -224,7 +224,7 @@ class DocRegionConfigServiceTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("20MB");
 
-        verify(storageService, never()).storeCatalog(any());
+        verify(storageService, never()).storeCatalog(any(MultipartFile.class));
         verify(regionRepo, never()).save(any());
     }
 
@@ -265,7 +265,7 @@ class DocRegionConfigServiceTest {
         when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
         when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
             .thenReturn(List.of("一年级", "二年级"));
-        when(storageService.storeCatalog(any()))
+        when(storageService.storeCatalog(any(MultipartFile.class)))
             .thenReturn(new FileStorageService.StoredFile("https://oss/g1.pdf", "k1"));
 
         DocRegionConfig saved = service.uploadVariable(2L, "directory_pdf", "一年级",
@@ -291,7 +291,7 @@ class DocRegionConfigServiceTest {
         when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
         when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
             .thenReturn(List.of("一年级", "二年级"));
-        when(storageService.storeCatalog(any()))
+        when(storageService.storeCatalog(any(MultipartFile.class)))
             .thenReturn(new FileStorageService.StoredFile("https://oss/x.pdf", "kx"));
 
         MockMultipartFile pdf = new MockMultipartFile("file", "x.pdf", "application/pdf", new byte[]{1});

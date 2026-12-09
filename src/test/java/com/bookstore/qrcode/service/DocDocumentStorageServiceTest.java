@@ -6,7 +6,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mock.web.MockMultipartFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -78,13 +77,50 @@ class DocDocumentStorageServiceTest {
     }
 
     @Test
-    void 空目录文件在边界即被拒绝() {
-        var empty = new MockMultipartFile("f", "x.pdf", "application/pdf", new byte[0]);
-        assertThatThrownBy(() -> service.storeCatalog(null))
+    void 空目录PDF在边界即被拒绝() {
+        assertThatThrownBy(() -> service.storeCatalog((byte[]) null))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("目录文件");
-        assertThatThrownBy(() -> service.storeCatalog(empty))
+        assertThatThrownBy(() -> service.storeCatalog(new byte[0]))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("目录文件");
+    }
+
+    @Test
+    void 空目录图片在边界即被拒绝() {
+        assertThatThrownBy(() -> service.storeCatalogImage(null, "png"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("目录图片");
+    }
+
+    @Test
+    void 目录图片扩展名白名单() {
+        assertThatThrownBy(() -> service.storeCatalogImage(new byte[]{1}, "gif"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void 目录PDF委托生成文件存储() {
+        when(fileStorage.ossEnabled()).thenReturn(true);
+        when(fileStorage.storeGeneratedFile(any(), eq("doc-catalogs"), eq("pdf")))
+            .thenReturn(new FileStorageService.StoredFile("https://x/c.pdf", "doc-catalogs/c.pdf"));
+        assertThat(service.storeCatalog(new byte[]{1}).key()).isEqualTo("doc-catalogs/c.pdf");
+    }
+
+    @Test
+    void 目录图片按原扩展名委托() {
+        when(fileStorage.ossEnabled()).thenReturn(true);
+        when(fileStorage.storeGeneratedFile(any(), eq("doc-catalogs"), eq("jpg")))
+            .thenReturn(new FileStorageService.StoredFile("https://x/p.jpg", "doc-catalogs/p.jpg"));
+        assertThat(service.storeCatalogImage(new byte[]{1}, "JPG").key()).isEqualTo("doc-catalogs/p.jpg");
+    }
+
+    @Test
+    void OSS未启用时拒绝存目录图片() {
+        when(fileStorage.ossEnabled()).thenReturn(false);
+        assertThatThrownBy(() -> service.storeCatalogImage(new byte[]{1}, "png"))
+            .isInstanceOf(DocStorageUnavailableException.class)
+            .hasMessageContaining("OSS");
     }
 }
