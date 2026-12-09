@@ -25,6 +25,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -103,7 +104,9 @@ class AdminDocRegionControllerWebTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("兰州市 / 城关区")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("未使用变量")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("legacy")))
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("查看文件")));
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("查看文件")))
+            .andExpect(content().string(containsString("multiple")))
+            .andExpect(content().string(containsString(".pdf,.png,.jpg,.jpeg")));
     }
 
     @Test
@@ -177,14 +180,18 @@ class AdminDocRegionControllerWebTest {
     }
 
     @Test
-    @DisplayName("上传按年级目录传递 grade 参数")
+    @DisplayName("上传按年级目录传递多文件与 grade 参数")
     void 上传按年级传参() throws Exception {
+        ArgumentCaptor<MultipartFile[]> captor = ArgumentCaptor.forClass(MultipartFile[].class);
+
         mockMvc.perform(multipart("/admin/doc-regions/1/upload-variable")
                 .file(new MockMultipartFile("file", "g1.pdf", "application/pdf", new byte[]{1}))
+                .file(new MockMultipartFile("file", "g2.png", "image/png", new byte[]{1}))
                 .param("key", "directory_pdf").param("grade", "一年级").with(csrf()))
             .andExpect(status().is3xxRedirection());
 
         verify(regionService).uploadVariable(eq(1L), eq("directory_pdf"), eq("一年级"),
-            any(), eq("admin"));
+            captor.capture(), eq("admin"));
+        assertThat(captor.getValue()).hasSize(2);
     }
 }

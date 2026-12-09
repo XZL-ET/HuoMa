@@ -7,7 +7,7 @@
         <div>
             <h5 class="mb-1">📝 地区文书配置</h5>
             <div class="form-text mb-0">
-                按「市 + 区县」绑定文书模板并维护地区变量：政策正文、教育局监督电话、教辅目录 PDF。
+                按「市 + 区县」绑定文书模板并维护地区变量：政策正文、教育局监督电话、教辅目录文件（PDF / 图片）。
                 区县与活码门店单元同粒度；无配置或停用该地区不启用文书表单。
             </div>
         </div>
@@ -89,7 +89,7 @@
                                 <option th:each="g : ${row.gradeOptions}" th:value="${g}" th:text="${g}"></option>
                             </select>
                             <input type="file" name="file" class="form-control form-control-sm"
-                                   accept=".pdf" style="width:170px" required>
+                                   accept=".pdf,.png,.jpg,.jpeg" multiple style="width:170px" required>
                             <button class="btn btn-sm btn-outline-primary">上传</button>
                         </form>
                         <form th:action="@{/admin/doc-regions/{id}/delete(id=${row.config.id})}"
@@ -373,12 +373,12 @@
                     var count = graded ? Object.keys(graded).length : 0;
                     info.textContent = count > 0
                         ? '已按年级上传 ' + count + ' 个年级，请在列表行上传/替换。'
-                        : '按年级区分：保存后请在列表行选择年级上传对应 PDF。';
+                        : '按年级区分：保存后请在列表行选择年级上传对应目录文件。';
                 } else {
                     var existing = values[v.key] && values[v.key].url;
                     info.innerHTML = existing
                         ? '当前文件：<a href="' + escapeHtml(existing) + '" target="_blank">查看</a>；如需替换请保存后用列表行的「上传」按钮。'
-                        : '保存后请在列表行用「上传」按钮上传 PDF。';
+                        : '保存后请在列表行用「上传」按钮上传 PDF 或图片。';
                 }
                 wrap.appendChild(info);
                 container.appendChild(wrap);
