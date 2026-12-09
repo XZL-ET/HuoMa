@@ -113,18 +113,18 @@
                th:text="${subtitle}">副标题</p>
 
             <div id="docData" hidden
-                 th:attr="data-schema=${schemaJson},data-region-vars=${regionVarsJson},data-locked-info=${lockedSchoolInfoJson},data-school-mode=${schoolMode}"></div>
+                 th:attr="data-schema=${schemaJson},data-region-vars=${regionVarsJson},data-locked-info=${lockedSchoolInfoJson},data-school-mode=${schoolMode},data-add-school-switch=${addSchoolSwitch}"></div>
 
             <form id="docForm" novalidate>
                 <input type="hidden" id="qrCodeId" th:value="${qrCodeId}">
                 <input type="hidden" id="customerId" th:value="${customerId}">
                 <input type="hidden" id="sig" th:value="${sig}">
 
-                <!-- 学校：锁定只读 / 联盟下拉 / 县区级联 -->
+                <!-- 学校：锁定只读 / 联盟下拉 / 县区级联 / 再签区内选校 -->
                 <div class="doc-row">
                     <label>学校<span class="req">*</span></label>
 
-                    <div th:if="${schoolMode == 'LOCKED'}">
+                    <div th:if="${schoolMode == 'LOCKED' and !addSchoolSwitch}">
                         <div class="readonly-value" id="lockedSchoolName" th:text="${lockedSchoolName}"></div>
                     </div>
 
@@ -135,7 +135,12 @@
                         </select>
                     </div>
 
-                    <div th:if="${schoolMode == 'COUNTY'}">
+                    <div th:if="${schoolMode == 'COUNTY' or (schoolMode == 'LOCKED' and addSchoolSwitch)}">
+                        <div th:if="${schoolMode == 'LOCKED'}" class="readonly-value"
+                             id="lockedSchoolName" th:text="${lockedSchoolName}"></div>
+                        <p th:if="${schoolMode == 'LOCKED'}" class="text-muted small mt-2 mb-2">
+                            如为其他学校的学生签署，可在下方选择本区县内的学校。
+                        </p>
                         <div class="mb-2">
                             <div class="row g-2" id="stageButtons">
                                 <div class="col-3"><div class="stage-btn" data-stage="小学">小学</div></div>
@@ -192,6 +197,7 @@
     var lockedInfo = JSON.parse(dataAttr('data-locked-info', '{}'));
     var currentSupervisionPhone = lockedInfo.supervisionPhone || '';
     var schoolMode = dataAttr('data-school-mode', 'LOCKED');
+    var addSchoolSwitch = dataAttr('data-add-school-switch', 'false') === 'true';
     var qrCodeId = document.getElementById('qrCodeId').value;
     var customerId = document.getElementById('customerId').value;
     var sig = document.getElementById('sig').value;
@@ -691,18 +697,22 @@
     }
 
     function setupCountyCascade() {
+        // 再签选校时点学段只是筛选，保留当前默认的本校选择，避免未重选就被清空
+        var keepCurrent = addSchoolSwitch && schoolMode === 'LOCKED';
         document.querySelectorAll('#stageButtons .stage-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 selectedStage = btn.dataset.stage;
-                selectedSchool = null;
-                currentCountySchool = null;
+                if (!keepCurrent) {
+                    selectedSchool = null;
+                    currentCountySchool = null;
+                    updateSupervisionPhone('');
+                    loadGrades(selectedStage);
+                }
                 document.querySelectorAll('#stageButtons .stage-btn').forEach(function (b) { b.classList.remove('active'); });
                 btn.classList.add('active');
                 document.getElementById('schoolSearchBox').style.display = '';
                 document.getElementById('schoolSearch').value = '';
-                updateSupervisionPhone('');
                 loadSchools(selectedStage);
-                loadGrades(selectedStage);
             });
         });
         document.getElementById('schoolSearch').addEventListener('input', function () {
@@ -738,6 +748,10 @@
             item.addEventListener('click', function () {
                 selectedSchool = s;
                 currentCountySchool = { schoolId: s.schoolId, schoolName: s.schoolName };
+                if (schoolMode === 'LOCKED' && addSchoolSwitch) {
+                    var nameEl = document.getElementById('lockedSchoolName');
+                    if (nameEl) nameEl.textContent = s.schoolName;
+                }
                 renderSchools(document.getElementById('schoolSearch').value.trim().toLowerCase());
                 refreshSchoolInfo('&schoolId=' + encodeURIComponent(s.schoolId));
             });
@@ -776,6 +790,10 @@
 
     function collectSchool() {
         if (schoolMode === 'LOCKED') {
+            var chosen = addSchoolSwitch ? currentCountySchool : null;
+            if (chosen) {
+                return { schoolId: chosen.schoolId, schoolName: chosen.schoolName };
+            }
             return { schoolId: lockedInfo.schoolId || '', schoolName: lockedInfo.schoolName || '' };
         }
         if (schoolMode === 'COUNTY') {
@@ -943,6 +961,10 @@
     renderSchema();
     if (schoolMode === 'LOCKED') {
         populateGrades(lockedInfo.grades || []);
+        if (addSchoolSwitch) {
+            currentCountySchool = { schoolId: lockedInfo.schoolId, schoolName: lockedInfo.schoolName };
+            selectedSchool = currentCountySchool;
+        }
     } else {
         populateGrades([]);
     }
@@ -955,6 +977,8 @@
         setupCountyCascade();
     } else if (schoolMode === 'ALLIANCE') {
         setupAlliancePicker();
+    } else if (schoolMode === 'LOCKED' && addSchoolSwitch) {
+        setupCountyCascade();
     }
 </script>
 </body>

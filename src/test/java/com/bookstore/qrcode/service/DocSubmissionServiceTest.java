@@ -316,6 +316,50 @@ class DocSubmissionServiceTest {
     }
 
     @Test
+    @DisplayName("学校级活码允许再签选择本地区其他学校")
+    @SuppressWarnings("unchecked")
+    void 学校级活码允许选择本地区其他学校() {
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-001"))
+            .thenReturn(Optional.of(countySchool()));
+        when(phoneService.findPhone("SCH-001")).thenReturn(Optional.of("0931-2223333"));
+
+        DocSubmitRequest req = new DocSubmitRequest(QR_ID, CUSTOMER_ID, sig(),
+            "SCH-001", "任意提交名", baseFieldData("张三"), PNG_DATA_URL, baseConsent());
+
+        assertThat(service.submit(req).success()).isTrue();
+
+        ArgumentCaptor<DocSubmission> captor = ArgumentCaptor.forClass(DocSubmission.class);
+        verify(repo).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSchoolId()).isEqualTo("SCH-001");
+        assertThat(captor.getValue().getSchoolName()).isEqualTo("真实第一中学");
+
+        ArgumentCaptor<DocPdfService.DocPdfContext> pdfCaptor =
+            ArgumentCaptor.forClass(DocPdfService.DocPdfContext.class);
+        verify(pdf).render(pdfCaptor.capture());
+        assertThat(pdfCaptor.getValue().schoolPhone()).isEqualTo("0931-2223333");
+
+        // 所选学校须进入打标事件，供「学校-市州」标签回写
+        ArgumentCaptor<Map> eventCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(streamOps).add(eq(RedisConfig.TAG_STREAM_KEY), eventCaptor.capture());
+        assertThat(String.valueOf(eventCaptor.getValue().get("event")))
+            .contains("\"school_name\":\"真实第一中学\"");
+    }
+
+    @Test
+    @DisplayName("学校级活码选择外地区学校被拒绝")
+    void 学校级活码选择外地区学校被拒绝() {
+        School other = School.builder().id(2L).schoolId("SCH-002").schoolName("外区学校")
+            .regionCity("兰州市").regionDistrict("七里河区").build();
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-002")).thenReturn(Optional.of(other));
+
+        DocSubmitRequest req = new DocSubmitRequest(QR_ID, CUSTOMER_ID, sig(),
+            "SCH-002", null, baseFieldData("张三"), PNG_DATA_URL, baseConsent());
+
+        assertThat(service.submit(req).error()).contains("地区");
+        verify(repo, never()).saveAndFlush(any());
+    }
+
+    @Test
     void 县区码按schoolId解析真实学校名() {
         useCountyCode();
         when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-001"))

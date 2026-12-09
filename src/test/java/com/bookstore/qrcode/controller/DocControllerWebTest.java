@@ -184,6 +184,49 @@ class DocControllerWebTest {
     }
 
     @Test
+    @DisplayName("再签时学校活码展示区内选校，默认本校")
+    void 再签时学校活码展示区内选校() throws Exception {
+        when(linkSigner.verify(1L, 2L, "good")).thenReturn(true);
+        when(qrCodeRepo.findById(1L)).thenReturn(Optional.of(qr()));
+        when(regionConfigService.findEnabled("兰州市", "城关区")).thenReturn(Optional.of(region()));
+        when(templateService.get(9L)).thenReturn(template());
+        when(submissionRepo.findByCustomerIdAndQrCodeIdAndVoidedFalseOrderBySubmittedAtAsc(2L, 1L))
+            .thenReturn(List.of(submission(11L, "张三", "tok")));
+        when(schoolSelectionService.isCountyCode(org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        when(phoneService.findPhone("s1")).thenReturn(Optional.of("0931-1"));
+        when(schoolSelectionService.listGradesForSchool("s1")).thenReturn(List.of("一年级"));
+
+        mockMvc.perform(get("/doc/1").param("c", "2").param("sig", "good").param("add", "1"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("doc/fill"))
+            .andExpect(model().attribute("addSchoolSwitch", true))
+            .andExpect(content().string(containsString("data-add-school-switch=\"true\"")))
+            .andExpect(content().string(containsString("id=\"stageButtons\"")))
+            .andExpect(content().string(containsString("城关一小")));
+    }
+
+    @Test
+    @DisplayName("首次签署学校活码不展示选校")
+    void 首次签署学校活码不展示选校() throws Exception {
+        when(linkSigner.verify(1L, 2L, "good")).thenReturn(true);
+        when(qrCodeRepo.findById(1L)).thenReturn(Optional.of(qr()));
+        when(regionConfigService.findEnabled("兰州市", "城关区")).thenReturn(Optional.of(region()));
+        when(templateService.get(9L)).thenReturn(template());
+        when(submissionRepo.findByCustomerIdAndQrCodeIdAndVoidedFalseOrderBySubmittedAtAsc(2L, 1L))
+            .thenReturn(List.of());
+        when(schoolSelectionService.isCountyCode(org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        when(phoneService.findPhone("s1")).thenReturn(Optional.of("0931-1"));
+        when(schoolSelectionService.listGradesForSchool("s1")).thenReturn(List.of("一年级"));
+
+        mockMvc.perform(get("/doc/1").param("c", "2").param("sig", "good"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("doc/fill"))
+            .andExpect(model().attribute("addSchoolSwitch", false))
+            .andExpect(content().string(containsString("data-add-school-switch=\"false\"")))
+            .andExpect(content().string(not(containsString("id=\"stageButtons\""))));
+    }
+
+    @Test
     @DisplayName("签名画布按设备像素比绘制并在重绘时保留笔迹")
     void 签名画布高分屏与笔迹保留() throws Exception {
         when(linkSigner.verify(1L, 2L, "good")).thenReturn(true);

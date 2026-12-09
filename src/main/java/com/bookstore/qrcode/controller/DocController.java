@@ -185,6 +185,8 @@ public class DocController {
         model.addAttribute("regionVarsJson", region.getVariables() == null
             ? "{}" : region.getVariables());
         model.addAttribute("schoolMode", schoolMode);
+        // 再签（add=1）且学校活码：展示区内选校，默认本校；首次签署仍锁定本校
+        model.addAttribute("addSchoolSwitch", addAnother && MODE_LOCKED.equals(schoolMode));
         model.addAttribute("lockedSchoolInfoJson", toJson(lockedInfo));
         model.addAttribute("schoolList", schoolList);
         model.addAttribute("countyCode", MODE_COUNTY.equals(schoolMode));

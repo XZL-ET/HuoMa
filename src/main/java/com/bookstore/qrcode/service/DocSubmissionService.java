@@ -455,7 +455,23 @@ public class DocSubmissionService {
             }
         }
 
-        // 学校级活码：锁定为活码学校，忽略请求覆盖，防伪造
+        // 学校级活码：默认锁定活码学校。再签场景（add=1）家长可为其他学校的孩子签署，
+        // 允许提交本地区内校验过的真实学校；解析不到的 schoolId 视为伪造并回退活码学校，
+        // 能解析但属其他地区的明确拒绝，避免把文书存到外区学校名下。
+        String requestedSchoolId = nonBlank(trimmed(req.schoolId()));
+        if (requestedSchoolId != null
+            && !Objects.equals(requestedSchoolId, trimmed(qr.getSchoolId()))) {
+            School school = schoolRepo.findBySchoolIdAndDeletedFalse(requestedSchoolId).orElse(null);
+            if (school == null) {
+                return new SchoolResolution(qr.getSchoolId(), qr.getSchoolName(), null, false);
+            }
+            if (!Objects.equals(trimmed(school.getRegionCity()), trimmed(qr.getRegionCity()))
+                || !Objects.equals(trimmed(school.getRegionDistrict()), trimmed(qr.getRegionDistrict()))) {
+                return SchoolResolution.error("该学校不在当前地区");
+            }
+            return new SchoolResolution(school.getSchoolId(), nonBlank(trimmed(school.getSchoolName())),
+                null, true);
+        }
         return new SchoolResolution(qr.getSchoolId(), qr.getSchoolName(), null, false);
     }
 
