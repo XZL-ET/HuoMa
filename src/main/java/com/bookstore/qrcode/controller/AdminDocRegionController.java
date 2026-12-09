@@ -167,11 +167,11 @@ public class AdminDocRegionController {
     public String uploadVariable(@PathVariable Long id,
                                  @RequestParam String key,
                                  @RequestParam(value = "grade", required = false) String grade,
-                                 @RequestParam(value = "file", required = false) MultipartFile file,
+                                 @RequestParam(value = "file", required = false) MultipartFile[] files,
                                  Authentication authentication,
                                  RedirectAttributes redirect) {
         try {
-            regionService.uploadVariable(id, key, grade, file, operator(authentication));
+            regionService.uploadVariable(id, key, grade, files, operator(authentication));
             redirect.addFlashAttribute("message", "目录文件已上传");
         } catch (Exception e) {
             log.warn("上传地区目录文件失败: id={}, key={}", id, key, e);

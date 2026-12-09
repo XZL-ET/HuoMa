@@ -2,7 +2,6 @@ package com.bookstore.qrcode.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 文书文件存储入口：签字图 / PDF / 目录 PDF。
@@ -41,15 +40,6 @@ public class DocDocumentStorageService {
         requireNonEmpty(pdf, "归档 PDF");
         requireOss();
         return fileStorage.storeGeneratedFile(pdf, DIR_PDF, "pdf");
-    }
-
-    /** 存储运营上传的目录 PDF。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。 */
-    public FileStorageService.StoredFile storeCatalog(MultipartFile pdf) {
-        if (pdf == null || pdf.isEmpty()) {
-            throw new IllegalArgumentException("目录文件为空，拒绝存储");
-        }
-        requireOss();
-        return fileStorage.storeDocument(pdf, DIR_CATALOG);
     }
 
     /** 存储目录 PDF（字节）。空输入抛 {@link IllegalArgumentException}；OSS 未启用时抛异常。 */

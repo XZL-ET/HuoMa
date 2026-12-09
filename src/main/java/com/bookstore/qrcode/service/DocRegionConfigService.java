@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,6 +43,7 @@ public class DocRegionConfigService {
     private final DocTemplateRepository templateRepo;
     private final DocSchemaParser schemaParser;
     private final DocDocumentStorageService storageService;
+    private final DocCatalogImageConverter catalogImageConverter;
     private final OperationLogService operationLogService;
     private final ObjectMapper objectMapper;
     private final SchoolSelectionService schoolSelectionService;
@@ -151,12 +154,13 @@ public class DocRegionConfigService {
     }
 
     /**
-     * 上传目录 PDF：仅接受模板声明的 FILE 变量、pdf 扩展名、≤20MB，存 OSS 后写回 {@code {url,key}}。
-     * 按年级区分的链接（{@code byGrade}）写入 {@code {grades:{年级:{url,key}}}}，年级须在该地区候选或已存年级内。
-     * 旧对象不删除，历史 PDF 仍可访问。
+     * 上传目录文件：1 个 PDF 自动转逐页 PNG，或 1..N 张 JPG/PNG 直接存；两者不可混合。
+     * 变量写 {@code {url,key,images:[{url,key}...]}}，PDF 上传时 {@code url} 为 PDF、图片上传时为首张图片。
+     * 按年级区分（{@code byGrade}）时写入 {@code {grades:{年级:{...}}}}，年级须在该地区候选或已存年级内。
+     * 全部校验在转换/存储之前完成，转换失败不落库、不留半成品链接；旧对象不删除。
      */
     @Transactional
-    public DocRegionConfig uploadVariable(Long id, String key, String grade, MultipartFile file,
+    public DocRegionConfig uploadVariable(Long id, String key, String grade, MultipartFile[] files,
                                           String operator) {
         DocRegionConfig config = get(id);
         DocSchema.Variable variable = variablesOf(config.getTemplateId()).stream()
@@ -166,14 +170,37 @@ public class DocRegionConfigService {
         if (!DocSchema.KIND_FILE.equals(variable.kind())) {
             throw new IllegalArgumentException("变量「" + key + "」不是文件类型");
         }
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("请选择要上传的 PDF 文件");
+
+        List<MultipartFile> selected = files == null ? List.of()
+            : Arrays.stream(files).filter(f -> f != null && !f.isEmpty()).toList();
+        if (selected.isEmpty()) {
+            throw new IllegalArgumentException("请选择要上传的目录文件");
         }
-        String filename = file.getOriginalFilename();
-        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
-            throw new IllegalArgumentException("目录文件必须是 PDF");
+        int pdfCount = 0;
+        int imageCount = 0;
+        long total = 0;
+        for (MultipartFile f : selected) {
+            String ext = extensionOf(f.getOriginalFilename());
+            if (!Set.of("pdf", "png", "jpg", "jpeg").contains(ext)) {
+                throw new IllegalArgumentException("目录文件必须是 PDF 或 JPG/PNG 图片");
+            }
+            if ("pdf".equals(ext)) {
+                pdfCount++;
+            } else {
+                imageCount++;
+            }
+            total += f.getSize();
         }
-        if (file.getSize() > MAX_CATALOG_BYTES) {
+        if (pdfCount > 0 && imageCount > 0) {
+            throw new IllegalArgumentException("目录文件不能同时包含 PDF 和图片");
+        }
+        if (pdfCount > 1) {
+            throw new IllegalArgumentException("一次只能上传一个 PDF 文件");
+        }
+        if (imageCount > DocCatalogImageConverter.MAX_PAGES) {
+            throw new IllegalArgumentException("目录页数过多（最多 30 页），请拆分后上传");
+        }
+        if (total > MAX_CATALOG_BYTES) {
             throw new IllegalArgumentException("目录文件不能超过 20MB");
         }
 
@@ -186,20 +213,42 @@ public class DocRegionConfigService {
             }
             Set<String> allowed = new LinkedHashSet<>(schoolSelectionService.listGradesForRegion(
                 config.getRegionCity(), config.getRegionDistrict()));
-            Map<String, Object> storedGrades = storedGrades(variables.get(key));
-            storedGrades.keySet().forEach(g -> allowed.add(String.valueOf(g)));
+            storedGrades(variables.get(key)).keySet().forEach(g -> allowed.add(String.valueOf(g)));
             if (!allowed.contains(gradeKey)) {
                 throw new IllegalArgumentException("年级不在该地区可选范围: " + gradeKey);
             }
         }
 
-        FileStorageService.StoredFile stored = storageService.storeCatalog(file);
+        FileStorageService.StoredFile primary;
+        List<FileStorageService.StoredFile> pages = new ArrayList<>();
+        if (pdfCount == 1) {
+            byte[] pdf = bytesOf(selected.get(0));
+            List<byte[]> pngPages = catalogImageConverter.convert(pdf);
+            primary = storageService.storeCatalog(pdf);
+            for (byte[] png : pngPages) {
+                pages.add(storageService.storeCatalogImage(png, "png"));
+            }
+        } else {
+            for (MultipartFile f : selected) {
+                pages.add(storageService.storeCatalogImage(bytesOf(f),
+                    extensionOf(f.getOriginalFilename())));
+            }
+            primary = pages.get(0);
+        }
+        List<Map<String, String>> images = pages.stream()
+            .map(s -> Map.of("url", s.url(), "key", s.key()))
+            .toList();
+
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("url", primary.url());
+        value.put("key", primary.key());
+        value.put("images", images);
         if (gradeKey != null) {
             Map<String, Object> grades = new LinkedHashMap<>(storedGrades(variables.get(key)));
-            grades.put(gradeKey, Map.of("url", stored.url(), "key", stored.key()));
+            grades.put(gradeKey, value);
             variables.put(key, Map.of("grades", grades));
         } else {
-            variables.put(key, Map.of("url", stored.url(), "key", stored.key()));
+            variables.put(key, value);
         }
         config.setVariables(writeVariables(variables));
 
@@ -207,6 +256,22 @@ public class DocRegionConfigService {
         operationLogService.log(operator, "upload", TARGET_TYPE, String.valueOf(id),
             "上传目录文件「" + variable.label() + "」" + (gradeKey == null ? "" : "（" + gradeKey + "）"));
         return saved;
+    }
+
+    private static String extensionOf(String filename) {
+        if (filename == null) {
+            return "";
+        }
+        int dot = filename.lastIndexOf('.');
+        return dot < 0 ? "" : filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static byte[] bytesOf(MultipartFile file) {
+        try {
+            return file.getBytes();
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("读取上传文件失败，请重试", e);
+        }
     }
 
     /** 取已存的按年级映射；非 byGrade 旧值（{url,key}）或无值时返回空 Map。 */

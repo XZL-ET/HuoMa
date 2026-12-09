@@ -41,6 +41,7 @@ class DocRegionConfigServiceTest {
     @Mock private DocRegionConfigRepository regionRepo;
     @Mock private DocTemplateRepository templateRepo;
     @Mock private DocDocumentStorageService storageService;
+    @Mock private DocCatalogImageConverter catalogImageConverter;
     @Mock private OperationLogService operationLogService;
     @Mock private SchoolSelectionService schoolSelectionService;
 
@@ -69,11 +70,15 @@ class DocRegionConfigServiceTest {
     @BeforeEach
     void setUp() {
         service = new DocRegionConfigService(regionRepo, templateRepo,
-            new DocSchemaParser(objectMapper), storageService, operationLogService, objectMapper,
-            schoolSelectionService);
+            new DocSchemaParser(objectMapper), storageService, catalogImageConverter,
+            operationLogService, objectMapper, schoolSelectionService);
         lenient().when(templateRepo.findById(1L)).thenReturn(Optional.of(template(1L)));
         lenient().when(regionRepo.save(any(DocRegionConfig.class)))
             .thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(catalogImageConverter.convert(any())).thenReturn(List.of(new byte[]{9}));
+        lenient().when(storageService.storeCatalogImage(any(), anyString()))
+            .thenReturn(new FileStorageService.StoredFile(
+                "https://oss/page.png", "doc-catalogs/page.png"));
     }
 
     private static DocTemplate template(Long id) {
@@ -145,20 +150,32 @@ class DocRegionConfigServiceTest {
         verify(operationLogService).log(eq("admin"), eq("create"), eq("doc_region"), anyString(), anyString());
     }
 
+    private static MultipartFile pdf(String name) {
+        return new MockMultipartFile("file", name, "application/pdf", new byte[]{1});
+    }
+
+    private static MultipartFile image(String name) {
+        return new MockMultipartFile("file", name, "image/png", new byte[]{1});
+    }
+
+    private static DocRegionConfig region(Long id, Long templateId) {
+        return DocRegionConfig.builder()
+            .id(id).regionCity("兰州市").regionDistrict("城关区").templateId(templateId).enabled(true).build();
+    }
+
     @Test
-    @DisplayName("上传目录 PDF 写入 {url,key}，旧变量保留")
+    @DisplayName("上传目录 PDF 写入 {url,key,images}，旧变量保留")
     void 上传目录PDF写入url与key() {
         DocRegionConfig existing = DocRegionConfig.builder()
             .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
             .variables("{\"policy_text\":\"政策A\"}")
             .build();
         when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
-        when(storageService.storeCatalog(any(MultipartFile.class)))
+        when(storageService.storeCatalog(any()))
             .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
-        MockMultipartFile file = new MockMultipartFile(
-            "file", "目录.PDF", "application/pdf", new byte[]{1, 2, 3});
 
-        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null, file, "admin");
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{pdf("目录.PDF")}, "admin");
 
         Map<String, Object> vars = service.parseVariables(saved);
         assertThat(vars).containsEntry("policy_text", "政策A");
@@ -166,47 +183,50 @@ class DocRegionConfigServiceTest {
         Map<String, Object> fileVar = (Map<String, Object>) vars.get("directory_pdf");
         assertThat(fileVar).containsEntry("url", "https://oss/cat.pdf")
             .containsEntry("key", "doc-catalogs/cat.pdf");
+        assertThat((List<?>) fileVar.get("images")).hasSize(1);
     }
 
     @Test
-    @DisplayName("上传非 PDF 或未声明的变量被拒绝")
+    @DisplayName("上传非法类型或未声明的变量被拒绝")
     void 上传非法文件被拒绝() {
         DocRegionConfig existing = DocRegionConfig.builder()
             .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true).build();
         when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
 
-        MockMultipartFile png = new MockMultipartFile(
-            "file", "目录.png", "image/png", new byte[]{1});
-        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null, png, "admin"))
+        MultipartFile gif = new MockMultipartFile("file", "目录.gif", "image/gif", new byte[]{1});
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{gif}, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("PDF");
+            .hasMessageContaining("PDF 或 JPG/PNG");
 
-        MockMultipartFile pdf = new MockMultipartFile(
-            "file", "目录.pdf", "application/pdf", new byte[]{1});
-        assertThatThrownBy(() -> service.uploadVariable(1L, "policy_text", null, pdf, "admin"))
+        assertThatThrownBy(() -> service.uploadVariable(1L, "policy_text", null,
+            new MultipartFile[]{pdf("目录.pdf")}, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("文件");
 
-        verify(storageService, never()).storeCatalog(any(MultipartFile.class));
+        verify(storageService, never()).storeCatalog(any());
+        verify(storageService, never()).storeCatalogImage(any(), anyString());
     }
 
     @Test
     @DisplayName("目录 PDF 恰好 20MB 时允许上传")
-    void 目录PDF刚好20MB允许() {
+    void 目录PDF刚好20MB允许() throws Exception {
         DocRegionConfig existing = DocRegionConfig.builder()
             .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true).build();
         when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
-        when(storageService.storeCatalog(any(MultipartFile.class)))
+        when(storageService.storeCatalog(any()))
             .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
         MultipartFile file = mock(MultipartFile.class);
         when(file.isEmpty()).thenReturn(false);
         when(file.getOriginalFilename()).thenReturn("目录.pdf");
         when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES);
+        when(file.getBytes()).thenReturn(new byte[]{1});
 
-        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null, file, "admin");
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{file}, "admin");
 
         assertThat(service.parseVariables(saved)).containsKey("directory_pdf");
-        verify(storageService).storeCatalog(file);
+        verify(storageService).storeCatalog(any());
     }
 
     @Test
@@ -220,12 +240,135 @@ class DocRegionConfigServiceTest {
         when(file.getOriginalFilename()).thenReturn("目录.pdf");
         when(file.getSize()).thenReturn(DocRegionConfigService.MAX_CATALOG_BYTES + 1);
 
-        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null, file, "admin"))
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{file}, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("20MB");
 
-        verify(storageService, never()).storeCatalog(any(MultipartFile.class));
+        verify(storageService, never()).storeCatalog(any());
         verify(regionRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("上传 PDF：存 PDF 并逐页存 PNG，变量含 images")
+    void 上传PDF转图并记录images() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        when(catalogImageConverter.convert(any())).thenReturn(List.of(new byte[]{9}, new byte[]{8}));
+        when(storageService.storeCatalog(any()))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/cat.pdf", "doc-catalogs/cat.pdf"));
+        when(storageService.storeCatalogImage(any(), eq("png")))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/p1.png", "doc-catalogs/p1.png"))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/p2.png", "doc-catalogs/p2.png"));
+
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{pdf("目录.PDF")}, "admin");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> var = (Map<String, Object>) service.parseVariables(saved).get("directory_pdf");
+        assertThat(var).containsEntry("url", "https://oss/cat.pdf");
+        assertThat((List<?>) var.get("images")).hasSize(2);
+        verify(storageService).storeCatalog(any());
+        verify(storageService, org.mockito.Mockito.times(2)).storeCatalogImage(any(), eq("png"));
+    }
+
+    @Test
+    @DisplayName("直接上传多张图片：不转换，url 取首张，images 全量")
+    void 直接上传图片() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        when(storageService.storeCatalogImage(any(), eq("png")))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/p1.png", "doc-catalogs/p1.png"))
+            .thenReturn(new FileStorageService.StoredFile("https://oss/p2.png", "doc-catalogs/p2.png"));
+
+        DocRegionConfig saved = service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{image("1.png"), image("2.png")}, "admin");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> var = (Map<String, Object>) service.parseVariables(saved).get("directory_pdf");
+        assertThat(var).containsEntry("url", "https://oss/p1.png")
+            .containsEntry("key", "doc-catalogs/p1.png");
+        assertThat((List<?>) var.get("images")).hasSize(2);
+        verify(catalogImageConverter, never()).convert(any());
+        verify(storageService, never()).storeCatalog(any());
+    }
+
+    @Test
+    @DisplayName("PDF 与图片混合被拒绝，不落库")
+    void 混合上传被拒绝() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{pdf("a.pdf"), image("b.png")}, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("不能同时包含");
+
+        verify(storageService, never()).storeCatalog(any());
+        verify(storageService, never()).storeCatalogImage(any(), anyString());
+        verify(regionRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("图片超过 30 张被拒绝")
+    void 图片过多被拒绝() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        MultipartFile[] files = new MultipartFile[31];
+        for (int i = 0; i < files.length; i++) {
+            files[i] = image(i + ".png");
+        }
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null, files, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("30");
+
+        verify(storageService, never()).storeCatalogImage(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("转换失败不存对象、不写变量")
+    void 转换失败不落库() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        when(catalogImageConverter.convert(any()))
+            .thenThrow(new IllegalArgumentException("目录 PDF 无法解析，请确认文件未加密或损坏"));
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{pdf("x.pdf")}, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("无法解析");
+
+        verify(storageService, never()).storeCatalog(any());
+        verify(storageService, never()).storeCatalogImage(any(), anyString());
+        verify(regionRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("多图合计超过 20MB 被拒绝")
+    void 多图合计超限() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        MultipartFile a = mock(MultipartFile.class);
+        when(a.isEmpty()).thenReturn(false);
+        when(a.getOriginalFilename()).thenReturn("a.png");
+        when(a.getSize()).thenReturn(12L * 1024 * 1024);
+        MultipartFile b = mock(MultipartFile.class);
+        when(b.isEmpty()).thenReturn(false);
+        when(b.getOriginalFilename()).thenReturn("b.png");
+        when(b.getSize()).thenReturn(9L * 1024 * 1024);
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{a, b}, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("20MB");
+    }
+
+    @Test
+    @DisplayName("空文件被过滤后拒绝")
+    void 空文件过滤后拒绝() {
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(region(1L, 1L)));
+        MultipartFile empty = new MockMultipartFile("file", "x.png", "image/png", new byte[0]);
+        MultipartFile empty2 = new MockMultipartFile("file", "y.pdf", "application/pdf", new byte[0]);
+
+        assertThatThrownBy(() -> service.uploadVariable(1L, "directory_pdf", null,
+            new MultipartFile[]{empty, empty2}, "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("选择");
     }
 
     @Test
@@ -265,17 +408,20 @@ class DocRegionConfigServiceTest {
         when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
         when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
             .thenReturn(List.of("一年级", "二年级"));
-        when(storageService.storeCatalog(any(MultipartFile.class)))
+        when(storageService.storeCatalog(any()))
             .thenReturn(new FileStorageService.StoredFile("https://oss/g1.pdf", "k1"));
 
         DocRegionConfig saved = service.uploadVariable(2L, "directory_pdf", "一年级",
-            new MockMultipartFile("file", "一年级.pdf", "application/pdf", new byte[]{1}), "admin");
+            new MultipartFile[]{pdf("一年级.pdf")}, "admin");
 
         @SuppressWarnings("unchecked")
         Map<String, Object> var = (Map<String, Object>) service.parseVariables(saved).get("directory_pdf");
         @SuppressWarnings("unchecked")
         Map<String, Object> grades = (Map<String, Object>) var.get("grades");
         assertThat(grades).containsKeys("一年级", "二年级");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> first = (Map<String, Object>) grades.get("一年级");
+        assertThat(first).containsEntry("url", "https://oss/g1.pdf");
     }
 
     @Test
@@ -291,15 +437,17 @@ class DocRegionConfigServiceTest {
         when(regionRepo.findById(2L)).thenReturn(Optional.of(existing));
         when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
             .thenReturn(List.of("一年级", "二年级"));
-        when(storageService.storeCatalog(any(MultipartFile.class)))
+        when(storageService.storeCatalog(any()))
             .thenReturn(new FileStorageService.StoredFile("https://oss/x.pdf", "kx"));
 
-        MockMultipartFile pdf = new MockMultipartFile("file", "x.pdf", "application/pdf", new byte[]{1});
-        assertThatThrownBy(() -> service.uploadVariable(2L, "directory_pdf", "九年级", pdf, "admin"))
+        MultipartFile docPdf = pdf("x.pdf");
+        assertThatThrownBy(() -> service.uploadVariable(2L, "directory_pdf", "九年级",
+            new MultipartFile[]{docPdf}, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("年级");
 
-        assertThatCode(() -> service.uploadVariable(2L, "directory_pdf", "三年级", pdf, "admin"))
+        assertThatCode(() -> service.uploadVariable(2L, "directory_pdf", "三年级",
+            new MultipartFile[]{docPdf}, "admin"))
             .doesNotThrowAnyException();
     }
 
@@ -313,7 +461,7 @@ class DocRegionConfigServiceTest {
             .id(2L).regionCity("兰州市").regionDistrict("城关区").templateId(2L).enabled(true).build()));
 
         assertThatThrownBy(() -> service.uploadVariable(2L, "directory_pdf", null,
-            new MockMultipartFile("file", "x.pdf", "application/pdf", new byte[]{1}), "admin"))
+            new MultipartFile[]{pdf("x.pdf")}, "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("年级");
     }
