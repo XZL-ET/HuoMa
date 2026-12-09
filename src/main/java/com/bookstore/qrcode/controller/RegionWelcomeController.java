@@ -49,7 +49,8 @@ public class RegionWelcomeController {
      */
     public record Row(RegionWelcomeConfig config, RegionWelcomeConfigService.MediaStatus status,
                       boolean cardIncomplete, List<RegionWelcomeConfigSchool> schools,
-                      String schoolNamesDisplay, String schoolIdsCsv) {}
+                      String schoolNamesDisplay, String schoolIdsCsv,
+                      RegionWelcomeConfigService.MediaStatus videoStatus) {}
 
     @GetMapping
     public String list(Model model) {
@@ -71,7 +72,7 @@ public class RegionWelcomeController {
                     .map(RegionWelcomeConfigSchool::getSchoolId)
                     .collect(Collectors.joining(","));
                 return new Row(c, service.mediaStatus(c), service.cardConfigIncomplete(c),
-                    schools, display, idsCsv);
+                    schools, display, idsCsv, service.videoMediaStatus(c));
             })
             .toList();
 
@@ -131,12 +132,13 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "false") boolean enabled,
                          @RequestParam(value = "schoolId", required = false) List<String> schoolIds,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
+                         @RequestParam(value = "video", required = false) MultipartFile video,
                          RedirectAttributes redirect) {
         try {
             RegionWelcomeConfigService.SaveResult result = service.create(
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    resolveSchools(schoolIds)));
+                    video, resolveSchools(schoolIds)));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -155,12 +157,13 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "false") boolean enabled,
                          @RequestParam(value = "schoolId", required = false) List<String> schoolIds,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
+                         @RequestParam(value = "video", required = false) MultipartFile video,
                          RedirectAttributes redirect) {
         try {
             RegionWelcomeConfigService.SaveResult result = service.update(id,
                 new RegionWelcomeConfigService.ConfigForm(
                     regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                    resolveSchools(schoolIds)));
+                    video, resolveSchools(schoolIds)));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -226,7 +229,28 @@ public class RegionWelcomeController {
         return "redirect:/admin/region-welcome";
     }
 
+    @PostMapping("/{id}/reupload-video")
+    public String reuploadVideo(@PathVariable Long id, RedirectAttributes redirect) {
+        try {
+            boolean ok = service.reuploadVideo(id);
+            if (ok) {
+                redirect.addFlashAttribute("message", "视频素材已重新上传");
+            } else {
+                redirect.addFlashAttribute("error", "重新上传失败：请确认视频文件存在后重试");
+            }
+        } catch (IllegalArgumentException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/region-welcome";
+    }
+
     private static String saveMessage(RegionWelcomeConfigService.SaveResult result) {
+        if (result.mediaUploadFailed() && result.videoUploadFailed()) {
+            return "封面与视频素材上传失败，可稍后点『重新上传』";
+        }
+        if (result.videoUploadFailed()) {
+            return "视频已保存，但企微素材上传失败，可稍后点『重新上传视频』";
+        }
         if (result.mediaUploadFailed()) {
             return "封面已保存，但企微素材上传失败，可稍后点『重新上传封面』";
         }

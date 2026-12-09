@@ -103,14 +103,6 @@ public class RegionWelcomeConfigService {
     public record ConfigForm(String regionCity, String regionDistrict, String welcomeText,
                              String mpAppid, String mpPage, String mpTitle, Boolean enabled,
                              MultipartFile cover, MultipartFile video, List<SchoolRef> schools) {
-
-        /** 兼容无视频的旧调用（视频字段接入前使用），等价于 {@code video == null}。 */
-        public ConfigForm(String regionCity, String regionDistrict, String welcomeText,
-                          String mpAppid, String mpPage, String mpTitle, Boolean enabled,
-                          MultipartFile cover, List<SchoolRef> schools) {
-            this(regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled,
-                cover, null, schools);
-        }
     }
 
     /**

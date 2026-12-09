@@ -32,6 +32,7 @@
                         <th>欢迎语摘要</th>
                         <th>小程序标题 / 页面</th>
                         <th>封面</th>
+                        <th>视频</th>
                         <th>素材状态</th>
                         <th>更新时间</th>
                         <th>操作</th>
@@ -62,6 +63,10 @@
                             <span th:if="${row.config.mpCoverUrl == null}" class="text-muted">—</span>
                         </td>
                         <td>
+                            <span class="badge" th:classappend="${row.videoStatus.cssClass}"
+                                  th:text="${row.videoStatus.label}"></span>
+                        </td>
+                        <td>
                             <span class="badge" th:classappend="${row.status.cssClass}"
                                   th:text="${row.status.label}"></span>
                         </td>
@@ -76,6 +81,11 @@
                                   th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/reupload-cover'}"
                                   method="post" class="d-inline me-1">
                                 <button type="submit" class="btn btn-sm btn-outline-primary">🔄 重新上传封面</button>
+                            </form>
+                            <form th:if="${row.config.videoKey != null}"
+                                  th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/reupload-video'}"
+                                  method="post" class="d-inline me-1">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">🔄 重传视频</button>
                             </form>
                             <form th:action="@{'/admin/region-welcome/' + ${row.config.id} + '/delete'}"
                                   method="post" class="d-inline"
@@ -160,6 +170,11 @@
                             <label class="form-label">封面图</label>
                             <input type="file" name="cover" class="form-control" accept=".jpg,.jpeg,.png">
                             <div class="form-text">建议 520×416，jpg/png，≤10MB。</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">欢迎视频（可选，mp4）</label>
+                            <input type="file" name="video" class="form-control" accept=".mp4">
+                            <div class="form-text">mp4，≤10MB，建议 ≤30 秒；3 天后自动重传保温。不选则保留/不设置视频。</div>
                         </div>
                         <div class="col-12">
                             <div class="form-check">
@@ -268,6 +283,14 @@
                                 <div class="form-text">不选则保留当前封面。建议 520×416，jpg/png，≤10MB。</div>
                             </div>
                             <div class="col-12">
+                                <label class="form-label">欢迎视频（可选，mp4）</label>
+                                <div class="mb-2" th:if="${row.config.videoUrl != null}">
+                                    <a th:href="${row.config.videoUrl}" target="_blank" rel="noopener">当前视频</a>
+                                </div>
+                                <input type="file" name="video" class="form-control" accept=".mp4">
+                                <div class="form-text">mp4，≤10MB，建议 ≤30 秒；3 天后自动重传保温。不选则保留/不设置视频。</div>
+                            </div>
+                            <div class="col-12">
                                 <div class="form-check">
                                     <input type="checkbox" name="enabled" class="form-check-input"
                                            th:checked="${row.config.enabled}">
@@ -334,10 +357,12 @@
                 var page = form.querySelector('[name="mpPage"]');
                 var title = form.querySelector('[name="mpTitle"]');
                 var cover = form.querySelector('[name="cover"]');
+                var video = form.querySelector('[name="video"]');
                 var schoolsChecked = form.querySelectorAll('input[name="schoolId"]:checked').length > 0;
                 var noCover = !cover || !cover.files || cover.files.length === 0;
+                var noVideo = !video || !video.files || video.files.length === 0;
                 // 勾了学校即视为有内容：学校专属行即使文案/卡全空也有意义（抑制区县通用卡）。
-                if (!schoolsChecked && isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover) {
+                if (!schoolsChecked && isEmpty(wt) && isEmpty(appid) && isEmpty(page) && isEmpty(title) && noCover && noVideo) {
                     if (!confirm('该配置不会改变任何内容，仍要保存吗？')) {
                         e.preventDefault();
                     }
