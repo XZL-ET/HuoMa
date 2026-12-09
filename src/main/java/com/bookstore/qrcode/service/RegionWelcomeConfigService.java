@@ -88,17 +88,6 @@ public class RegionWelcomeConfigService {
     public record ConfigForm(String regionCity, String regionDistrict, String welcomeText,
                              String mpAppid, String mpPage, String mpTitle, Boolean enabled,
                              MultipartFile cover, String schoolId, String schoolName) {
-
-        /**
-         * 过渡用 8 参构造：管理页尚未接线学校字段前（Task 4 前）保持调用方编译通过，
-         * 等价于区县通用行（schoolId/schoolName 均为 null）。Task 4 完成后移除。
-         */
-        public ConfigForm(String regionCity, String regionDistrict, String welcomeText,
-                          String mpAppid, String mpPage, String mpTitle, Boolean enabled,
-                          MultipartFile cover) {
-            this(regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
-                null, null);
-        }
     }
 
     /**

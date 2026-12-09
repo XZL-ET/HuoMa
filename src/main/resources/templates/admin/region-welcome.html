@@ -27,6 +27,7 @@
                     <tr>
                         <th>城市</th>
                         <th>区县</th>
+                        <th>学校</th>
                         <th>启用</th>
                         <th>欢迎语摘要</th>
                         <th>小程序标题 / 页面</th>
@@ -40,6 +41,7 @@
                     <tr th:each="row : ${configs}">
                         <td th:text="${row.config.regionCity}"></td>
                         <td th:text="${row.config.regionDistrict}"></td>
+                        <td th:text="${row.config.schoolName != null and !row.config.schoolName.isEmpty() ? row.config.schoolName : '（区县通用）'}"></td>
                         <td>
                             <span class="badge"
                                   th:classappend="${row.config.enabled ? 'bg-success' : 'bg-secondary'}"
@@ -126,6 +128,20 @@
                                 <select name="regionDistrict" class="d-none" required>
                                     <option value="">请选择区县</option>
                                     <option th:each="d : ${districts}" th:value="${d}" th:text="${d}"></option>
+                                </select>
+                                <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                     style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">学校（可选）</label>
+                            <div class="combo-box region-school-combo position-relative">
+                                <input type="text" class="form-control combo-input pe-5"
+                                       placeholder="点击选择或输入搜索…" autocomplete="off">
+                                <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                      style="pointer-events:none;z-index:5;">▼</span>
+                                <select name="schoolId" class="d-none">
+                                    <option value="">（全区县通用，不选学校）</option>
                                 </select>
                                 <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
                                      style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
@@ -218,6 +234,25 @@
                                                 th:text="${row.config.regionDistrict}" th:selected="true"></option>
                                         <option th:each="d : ${districts}" th:value="${d}" th:text="${d}"
                                                 th:selected="${d == row.config.regionDistrict}"></option>
+                                    </select>
+                                    <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
+                                         style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">学校（可选）</label>
+                                <div class="combo-box region-school-combo position-relative">
+                                    <input type="text" class="form-control combo-input pe-5"
+                                           th:value="${row.config.schoolName}"
+                                           placeholder="点击选择或输入搜索…" autocomplete="off">
+                                    <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted combo-arrow"
+                                          style="pointer-events:none;z-index:5;">▼</span>
+                                    <select name="schoolId" class="d-none">
+                                        <option value="">（全区县通用，不选学校）</option>
+                                        <option th:if="${row.config.schoolId != null and !row.config.schoolId.isEmpty()}"
+                                                th:value="${row.config.schoolId}"
+                                                th:text="${row.config.schoolName != null ? row.config.schoolName : row.config.schoolId}"
+                                                th:selected="true"></option>
                                     </select>
                                     <div class="combo-dropdown position-absolute bg-white border rounded shadow-sm"
                                          style="z-index:1060;max-height:200px;overflow-y:auto;display:none;"></div>
@@ -335,6 +370,8 @@
     <script th:inline="javascript">
         // 城市 → 该城市下真实存在的门店单元（区县），由后端 cityDistricts 注入
         window.REGION_CITY_DISTRICTS = /*[[${cityDistricts}]]*/ {};
+        // 城市 → 区县 → 学校候选（{id,name}），由后端 cityDistrictSchools 注入
+        window.REGION_SCHOOLS = /*[[${cityDistrictSchools}]]*/ {};
     </script>
     <script>
     // 城市→区县联动：区县候选只保留所选城市下真实存在的门店单元，杜绝跨市选错。
@@ -388,6 +425,84 @@
             citySel.addEventListener('change', function() {
                 fillDistrict(districtBox, citySel.value, false);
             });
+        });
+    })();
+    </script>
+    <script>
+    // 区县→学校联动：学校候选只保留所选区县下真实存在的学校，避免跨区选错。
+    (function() {
+        var MAP = window.REGION_SCHOOLS || {};
+        var PLACEHOLDER = '（全区县通用，不选学校）';
+
+        function fillSchool(schoolBox, city, district, keepValue) {
+            var sel = schoolBox.querySelector('select');
+            var input = schoolBox.querySelector('.combo-input');
+            if (!sel) return;
+            var current = keepValue ? sel.value : '';
+            var currentText = '';
+            if (current && sel.selectedIndex >= 0 && sel.options[sel.selectedIndex]) {
+                currentText = sel.options[sel.selectedIndex].textContent.trim();
+            }
+
+            // 保留第一个占位 option，清掉其余
+            while (sel.options.length > 1) {
+                sel.remove(1);
+            }
+            sel.options[0].text = PLACEHOLDER;
+
+            var byCity = (city && MAP[city]) || {};
+            var list = (byCity[district] || []).slice();
+            var hasCurrent = false;
+            list.forEach(function(s) {
+                var o = document.createElement('option');
+                o.value = s.id;
+                o.textContent = s.name;
+                sel.appendChild(o);
+                if (current && s.id === current) hasCurrent = true;
+            });
+
+            // 编辑态：当前值即使已不在候选里（学校活码被删）也保留，避免误清空
+            if (current && !hasCurrent) {
+                var o = document.createElement('option');
+                o.value = current;
+                o.textContent = currentText || current;
+                sel.appendChild(o);
+            }
+
+            if (keepValue && current) {
+                sel.value = current;
+                if (input && sel.options[sel.selectedIndex]) {
+                    input.value = sel.options[sel.selectedIndex].textContent.trim();
+                }
+            } else {
+                sel.value = '';
+                if (input) input.value = '';
+            }
+        }
+
+        document.querySelectorAll('.region-school-combo').forEach(function(schoolBox) {
+            var row = schoolBox.closest('.row');
+            if (!row) return;
+            var districtBox = row.querySelector('.region-district-combo');
+            if (!districtBox) return;
+            var cityBox = row.querySelector('.region-city-combo');
+            var districtSel = districtBox.querySelector('select');
+            var citySel = cityBox ? cityBox.querySelector('select') : null;
+            if (!districtSel) return;
+
+            // 初始：编辑模态框按当前城市/区县过滤并预选当前学校；新增模态框均为空
+            fillSchool(schoolBox, citySel ? citySel.value : '', districtSel.value, true);
+
+            districtSel.addEventListener('change', function() {
+                fillSchool(schoolBox, citySel ? citySel.value : '', districtSel.value, false);
+            });
+
+            // 城市变化会重置区县，同步清空学校（保留占位）
+            if (citySel) {
+                citySel.addEventListener('change', function() {
+                    fillSchool(schoolBox, citySel.value, '', false);
+                });
+            }
         });
     })();
     </script>

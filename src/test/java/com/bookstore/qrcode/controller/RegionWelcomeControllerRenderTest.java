@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -68,6 +69,7 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(List.of("禅城区"));
         when(qrCodeRepo.findDistinctCityDistrictPairs())
             .thenReturn(Collections.singletonList(new Object[]{"佛山市", "禅城区"}));
+        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
@@ -76,7 +78,8 @@ class RegionWelcomeControllerRenderTest {
             .andExpect(model().attribute("cities", List.of("佛山市")))
             .andExpect(model().attribute("districts", List.of("禅城区")))
             .andExpect(model().attribute("cityDistricts",
-                Map.of("佛山市", List.of("禅城区"))));
+                Map.of("佛山市", List.of("禅城区"))))
+            .andExpect(model().attributeExists("cityDistrictSchools"));
     }
 
     @Test
@@ -97,6 +100,7 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
+        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
@@ -151,6 +155,36 @@ class RegionWelcomeControllerRenderTest {
         assertNotNull(form.cover());
         assertEquals("a.jpg", form.cover().getOriginalFilename());
         assertTrue(form.enabled());
+    }
+
+    @Test
+    @DisplayName("新增绑定 schoolId，并由控制器按 schoolId 反查校名")
+    void createBindsSchoolIdAndResolvesName() throws Exception {
+        when(qrCodeRepo.findSchoolNamesBySchoolId("SCH-A")).thenReturn(List.of("A校"));
+        when(service.create(any()))
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+
+        mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
+                .param("schoolId", "SCH-A").param("enabled", "on"))
+            .andExpect(status().is3xxRedirection());
+
+        ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
+            ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
+        verify(service).create(cap.capture());
+        assertEquals("SCH-A", cap.getValue().schoolId());
+        assertEquals("A校", cap.getValue().schoolName());
+    }
+
+    @Test
+    @DisplayName("提交不存在的 schoolId → error flash，不调用 create")
+    void unknownSchoolIdGoesToFlashError() throws Exception {
+        when(qrCodeRepo.findSchoolNamesBySchoolId("SCH-Z")).thenReturn(List.of());
+        mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区").param("schoolId", "SCH-Z"))
+            .andExpect(redirectedUrl("/admin/region-welcome"))
+            .andExpect(flash().attribute("error", containsString("学校")));
+        verify(service, never()).create(any());
     }
 
     @Test
@@ -240,6 +274,7 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
+        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())

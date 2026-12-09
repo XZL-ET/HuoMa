@@ -65,10 +65,32 @@ public class RegionWelcomeController {
             }
         }
 
+        // 城市 → 区县 → 学校候选（{id,name}），供前端三级联动过滤
+        Map<String, Map<String, List<Map<String, String>>>> cityDistrictSchools = new LinkedHashMap<>();
+        List<Object[]> schoolRows = qrCodeRepo.findDistinctCityDistrictSchool();
+        if (schoolRows != null) {
+            for (Object[] row : schoolRows) {
+                if (row == null || row.length < 4
+                    || row[0] == null || row[1] == null || row[2] == null || row[3] == null) {
+                    continue;
+                }
+                String city = (String) row[0];
+                String district = (String) row[1];
+                Map<String, String> school = new LinkedHashMap<>();
+                school.put("id", (String) row[2]);
+                school.put("name", (String) row[3]);
+                cityDistrictSchools
+                    .computeIfAbsent(city, k -> new LinkedHashMap<>())
+                    .computeIfAbsent(district, k -> new ArrayList<>())
+                    .add(school);
+            }
+        }
+
         model.addAttribute("configs", configs);
         model.addAttribute("cities", cities);
         model.addAttribute("districts", districts);
         model.addAttribute("cityDistricts", cityDistricts);
+        model.addAttribute("cityDistrictSchools", cityDistrictSchools);
         return "admin/region-welcome";
     }
 
@@ -80,12 +102,15 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "") String mpPage,
                          @RequestParam(defaultValue = "") String mpTitle,
                          @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(defaultValue = "") String schoolId,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
                          RedirectAttributes redirect) {
         try {
+            String schoolName = resolveSchoolName(schoolId);
             RegionWelcomeConfigService.SaveResult result = service.create(
                 new RegionWelcomeConfigService.ConfigForm(
-                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover));
+                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
+                    schoolId, schoolName));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
@@ -102,17 +127,40 @@ public class RegionWelcomeController {
                          @RequestParam(defaultValue = "") String mpPage,
                          @RequestParam(defaultValue = "") String mpTitle,
                          @RequestParam(defaultValue = "false") boolean enabled,
+                         @RequestParam(defaultValue = "") String schoolId,
                          @RequestParam(value = "cover", required = false) MultipartFile cover,
                          RedirectAttributes redirect) {
         try {
+            String schoolName = resolveSchoolName(schoolId);
             RegionWelcomeConfigService.SaveResult result = service.update(id,
                 new RegionWelcomeConfigService.ConfigForm(
-                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover));
+                    regionCity, regionDistrict, welcomeText, mpAppid, mpPage, mpTitle, enabled, cover,
+                    schoolId, schoolName));
             redirect.addFlashAttribute("message", saveMessage(result));
         } catch (IllegalArgumentException e) {
             redirect.addFlashAttribute("error", e.getMessage());
         }
         return "redirect:/admin/region-welcome";
+    }
+
+    /**
+     * 按 schoolId 反查校名；空串表示区县通用行，直接返回空串。
+     *
+     * @throws IllegalArgumentException 学校不存在（由调用处 try/catch 转为 error flash）
+     */
+    private String resolveSchoolName(String schoolId) {
+        if (schoolId == null || schoolId.isBlank()) {
+            return "";
+        }
+        List<String> names = qrCodeRepo.findSchoolNamesBySchoolId(schoolId);
+        if (names == null || names.isEmpty()) {
+            throw new IllegalArgumentException("学校不存在：" + schoolId);
+        }
+        String name = names.get(0);
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("学校不存在：" + schoolId);
+        }
+        return name;
     }
 
     @PostMapping("/{id}/delete")
