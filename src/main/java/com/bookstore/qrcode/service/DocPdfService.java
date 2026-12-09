@@ -100,6 +100,16 @@ public class DocPdfService {
         p.date {
           text-align: right;
         }
+        table.info {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 0 0 2mm 0;
+        }
+        table.info td {
+          width: 50%;
+          padding: 0 3mm 1mm 0;
+          vertical-align: top;
+        }
         span.label {
           font-weight: bold;
         }
@@ -371,8 +381,23 @@ public class DocPdfService {
                 if (section.blocks() == null) {
                     continue;
                 }
-                for (int b = 0; b < section.blocks().size(); b++) {
-                    appendBlock(body, ctx, fieldData, regionVars, section.blocks().get(b), s, b);
+                List<Block> blocks = section.blocks();
+                for (int b = 0; b < blocks.size(); b++) {
+                    if (!isField(blocks.get(b))) {
+                        appendBlock(body, ctx, fieldData, regionVars, blocks.get(b), s, b);
+                        continue;
+                    }
+                    int end = b;
+                    while (end < blocks.size() && isField(blocks.get(end))) {
+                        end++;
+                    }
+                    if (end - b >= 2) {
+                        // 连续的 field 块两两并排，做成信息表；单字段仍独占一行。
+                        appendFieldTable(body, ctx, fieldData, blocks.subList(b, end));
+                    } else {
+                        appendBlock(body, ctx, fieldData, regionVars, blocks.get(b), s, b);
+                    }
+                    b = end - 1;
                 }
             }
         }
@@ -384,6 +409,35 @@ public class DocPdfService {
         return "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
             + "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/>"
             + "<style>" + CSS + "</style></head><body>" + body + "</body></html>";
+    }
+
+    private static boolean isField(Block block) {
+        return block != null && "field".equals(block.type());
+    }
+
+    /** 把一串连续字段两两并排渲染成两列表格；奇数个时末行右格留空。 */
+    private void appendFieldTable(StringBuilder body, DocPdfContext ctx,
+                                  Map<String, Object> fieldData, List<Block> fields) {
+        body.append("<table class=\"info\">");
+        for (int i = 0; i < fields.size(); i += 2) {
+            body.append("<tr>");
+            appendFieldCell(body, ctx, fieldData, fields.get(i));
+            if (i + 1 < fields.size()) {
+                appendFieldCell(body, ctx, fieldData, fields.get(i + 1));
+            } else {
+                body.append("<td></td>");
+            }
+            body.append("</tr>");
+        }
+        body.append("</table>");
+    }
+
+    private void appendFieldCell(StringBuilder body, DocPdfContext ctx,
+                                 Map<String, Object> fieldData, Block block) {
+        body.append("<td>")
+            .append(labelSpan(block.label()))
+            .append("<span class=\"value\">").append(esc(fieldValue(ctx, fieldData, block)))
+            .append("</span></td>");
     }
 
     private void appendBlock(StringBuilder body,

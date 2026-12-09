@@ -87,6 +87,27 @@ class DocPdfServiceTest {
     }
 
     @Test
+    void 基本信息字段两列并排() throws Exception {
+        DocSchema schema = parser.parse(SCHEMA_JSON);
+        parser.validate(schema);
+
+        byte[] pdf = service.render(new DocPdfService.DocPdfContext(
+            "确认书", null, null, schema, Map.of("studentName", "张三"), Map.of(),
+            "兰州一中", "七年级", "2班", "0931-1", null, LocalDateTime.of(2026, 12, 9, 10, 0)));
+
+        String text = extract(pdf);
+        String gradeLine = null;
+        for (String line : text.split("\n")) {
+            if (line.contains("年级")) {
+                gradeLine = line;
+                break;
+            }
+        }
+        assertThat(gradeLine).as("年级所在行").isNotNull();
+        assertThat(gradeLine).as("年级与学生姓名应在同一行并排").contains("学生姓名");
+    }
+
+    @Test
     void 追加目录图片另起新页() throws Exception {
         byte[] base = service.render(ctxWithName("张三"));
         int basePages = pageCount(base);
