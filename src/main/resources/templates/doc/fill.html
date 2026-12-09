@@ -155,14 +155,6 @@
                     <div class="field-error" id="errSchool">请选择学校</div>
                 </div>
 
-                <div class="doc-row">
-                    <label>学校监督电话</label>
-                    <div class="readonly-value">
-                        <span class="phone" id="supervisionPhone"
-                            th:text="${lockedSupervisionPhone != null and !lockedSupervisionPhone.isEmpty() ? lockedSupervisionPhone : '—'}">—</span>
-                    </div>
-                </div>
-
                 <!-- schema 动态渲染区 -->
                 <div id="schemaSections"></div>
 
@@ -198,6 +190,7 @@
     var schema = JSON.parse(dataAttr('data-schema', '{"sections":[]}'));
     var regionVars = JSON.parse(dataAttr('data-region-vars', '{}'));
     var lockedInfo = JSON.parse(dataAttr('data-locked-info', '{}'));
+    var currentSupervisionPhone = lockedInfo.supervisionPhone || '';
     var schoolMode = dataAttr('data-school-mode', 'LOCKED');
     var qrCodeId = document.getElementById('qrCodeId').value;
     var customerId = document.getElementById('customerId').value;
@@ -268,7 +261,7 @@
         var val = el('span', block.source === 'school_supervision_phone' ? 'phone' : null);
         if (block.source === 'school_supervision_phone') {
             val.setAttribute('data-phone-source', '1');
-            val.textContent = document.getElementById('supervisionPhone').textContent;
+            val.textContent = currentSupervisionPhone || '—';
         } else {
             val.textContent = regionVars[block.source] != null ? String(regionVars[block.source]) : '—';
         }
@@ -669,9 +662,8 @@
     }
 
     function updateSupervisionPhone(phone) {
-        var text = (phone && phone.length) ? phone : '—';
-        var phoneEl = document.getElementById('supervisionPhone');
-        if (phoneEl) phoneEl.textContent = text;
+        currentSupervisionPhone = phone || '';
+        var text = currentSupervisionPhone || '—';
         document.querySelectorAll('[data-phone-source]').forEach(function (n) {
             n.textContent = text;
         });

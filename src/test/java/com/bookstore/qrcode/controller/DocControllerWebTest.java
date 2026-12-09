@@ -166,6 +166,9 @@ class DocControllerWebTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("城关一小")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("0931-1")))
+            // 顶部不再重复硬编码学校监督电话，只由模板第三节展示
+            .andExpect(content().string(org.hamcrest.Matchers.not(
+                org.hamcrest.Matchers.containsString("id=\"supervisionPhone\""))))
             // 交由脚本做逐字段校验，禁用浏览器原生气泡
             .andExpect(content().string(org.hamcrest.Matchers.containsString("novalidate")))
             // 签名画板占位提示

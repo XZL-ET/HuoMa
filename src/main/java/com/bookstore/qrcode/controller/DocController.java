@@ -173,7 +173,6 @@ public class DocController {
             lockedInfo.put("grades", lockedGrades == null
                 ? SchoolSelectionService.ALL_GRADES : lockedGrades);
             model.addAttribute("lockedSchoolName", qr.getSchoolName());
-            model.addAttribute("lockedSupervisionPhone", lockedPhone);
         }
 
         model.addAttribute("qrCodeId", id);
