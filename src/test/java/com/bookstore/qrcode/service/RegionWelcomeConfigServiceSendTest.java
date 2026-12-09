@@ -398,4 +398,64 @@ class RegionWelcomeConfigServiceSendTest {
         when(storage.readBytesByKey(anyString())).thenReturn(null);
         assertEquals(1, service.warmExpiredMedia());
     }
+
+    // ==================== 视频附件 / 状态 / 保温 ====================
+
+    @Test
+    @DisplayName("buildVideoAttachment — 完整且新鲜产出 video 结构")
+    void buildVideoAttachmentValid() {
+        RegionWelcomeConfig c = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true)
+            .videoMediaId("VMEDIA").videoMediaUploadedAt(LocalDateTime.now().minusHours(1)).build();
+        Map<String, Object> att = service.buildVideoAttachment(c);
+        assertNotNull(att);
+        assertEquals("video", att.get("msgtype"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inner = (Map<String, Object>) att.get("video");
+        assertEquals("VMEDIA", inner.get("media_id"));
+    }
+
+    @Test
+    @DisplayName("buildVideoAttachment — 停用/缺 media/过期 返回 null")
+    void buildVideoAttachmentUnavailable() {
+        assertNull(service.buildVideoAttachment(RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(false)
+            .videoMediaId("V").videoMediaUploadedAt(LocalDateTime.now()).build()));
+        assertNull(service.buildVideoAttachment(RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true)
+            .videoMediaUploadedAt(LocalDateTime.now()).build()));
+        assertNull(service.buildVideoAttachment(RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true)
+            .videoMediaId("V").videoMediaUploadedAt(LocalDateTime.now().minusDays(4)).build()));
+    }
+
+    @Test
+    @DisplayName("videoMediaStatus — 无 media/新鲜/临界/过期")
+    void videoMediaStatusStates() {
+        RegionWelcomeConfig c = RegionWelcomeConfig.builder()
+            .id(1L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true).build();
+        assertEquals(RegionWelcomeConfigService.MediaStatus.MISSING, service.videoMediaStatus(c));
+        c.setVideoMediaId("V");
+        c.setVideoMediaUploadedAt(LocalDateTime.now().minusHours(1));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.VALID, service.videoMediaStatus(c));
+        c.setVideoMediaUploadedAt(LocalDateTime.now().minus(Duration.ofDays(2)));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRING, service.videoMediaStatus(c));
+        c.setVideoMediaUploadedAt(LocalDateTime.now().minusDays(3).minusHours(1));
+        assertEquals(RegionWelcomeConfigService.MediaStatus.EXPIRED, service.videoMediaStatus(c));
+    }
+
+    @Test
+    @DisplayName("warmExpiredMedia — 过期视频重传")
+    void warmReuploadsStaleVideo() {
+        RegionWelcomeConfig v = RegionWelcomeConfig.builder()
+            .id(5L).regionCity(CITY).regionDistrict(DISTRICT).enabled(true)
+            .videoKey("welcome-videos/v.mp4")
+            .videoMediaUploadedAt(LocalDateTime.now().minusDays(3)).build();
+        when(repo.findByEnabledTrue()).thenReturn(List.of(v));
+        when(storage.readBytesByKey("welcome-videos/v.mp4")).thenReturn("vid".getBytes());
+        when(wecomApi.uploadMediaVideo(any(), any())).thenReturn("NEWV");
+
+        assertEquals(0, service.warmExpiredMedia());
+        verify(wecomApi).uploadMediaVideo(any(), any());
+    }
 }

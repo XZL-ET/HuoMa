@@ -68,6 +68,22 @@ public class RegionWelcomeConfig {
     @Column(name = "mp_media_uploaded_at")
     private LocalDateTime mpMediaUploadedAt;
 
+    /** 视频存储键 */
+    @Column(name = "video_key", length = 512)
+    private String videoKey;
+
+    /** 视频访问地址 */
+    @Column(name = "video_url", length = 512)
+    private String videoUrl;
+
+    /** 企微临时素材 media_id（视频） */
+    @Column(name = "video_media_id", length = 512)
+    private String videoMediaId;
+
+    /** 视频素材上传时间 */
+    @Column(name = "video_media_uploaded_at")
+    private LocalDateTime videoMediaUploadedAt;
+
     /** 启用开关 */
     @Column(name = "enabled", nullable = false)
     private Boolean enabled;

@@ -105,6 +105,7 @@ class RegionWelcomeControllerRenderTest {
             .build();
         when(service.findAll()).thenReturn(List.of(cfg));
         when(service.mediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.VALID);
+        when(service.videoMediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.MISSING);
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
@@ -122,7 +123,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("新增成功重定向列表并给已保存提示")
     void createRedirectsWithFlashMessage() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -140,7 +141,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("新增时城市/区县/标题/封面/启用正确绑定进 ConfigForm")
     void createBindsFormFieldsAndCover() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -173,7 +174,7 @@ class RegionWelcomeControllerRenderTest {
                 .schoolId("SCH-A").schoolName("A校")
                 .regionCity("佛山市").regionDistrict("禅城区").build()));
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
@@ -195,7 +196,7 @@ class RegionWelcomeControllerRenderTest {
         when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-B"))
             .thenReturn(Optional.of(School.builder().schoolId("SCH-B").schoolName("B校").build()));
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区")
@@ -255,7 +256,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("素材上传失败时提示重新上传封面")
     void mediaUploadFailedShowsWarning() throws Exception {
         when(service.create(any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), true));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), true, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/create")
                 .file(cover())
@@ -296,7 +297,7 @@ class RegionWelcomeControllerRenderTest {
     @DisplayName("更新调用服务并带正确 id 与表单")
     void updateInvokesService() throws Exception {
         when(service.update(eq(7L), any()))
-            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
 
         mockMvc.perform(multipart("/admin/region-welcome/7/update").with(csrf())
                 .param("regionCity", "佛山市")
@@ -321,6 +322,7 @@ class RegionWelcomeControllerRenderTest {
             .build();
         when(service.findAll()).thenReturn(List.of(cfg));
         when(service.mediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.MISSING);
+        when(service.videoMediaStatus(cfg)).thenReturn(RegionWelcomeConfigService.MediaStatus.MISSING);
         when(service.cardConfigIncomplete(cfg)).thenReturn(true);
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
@@ -331,6 +333,51 @@ class RegionWelcomeControllerRenderTest {
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("配置不完整")))
             .andExpect(content().string(not(containsString("🔄 重新上传封面"))));
+    }
+
+    @Test
+    @DisplayName("新增绑定 video 文件进 ConfigForm")
+    void createBindsVideo() throws Exception {
+        when(service.create(any()))
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, false));
+        MockMultipartFile video = new MockMultipartFile("video", "intro.mp4", "video/mp4", "v".getBytes());
+
+        mockMvc.perform(multipart("/admin/region-welcome/create")
+                .file(video)
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区").param("enabled", "on")
+                .with(csrf()))
+            .andExpect(status().is3xxRedirection());
+
+        ArgumentCaptor<RegionWelcomeConfigService.ConfigForm> cap =
+            ArgumentCaptor.forClass(RegionWelcomeConfigService.ConfigForm.class);
+        verify(service).create(cap.capture());
+        assertNotNull(cap.getValue().video());
+        assertEquals("intro.mp4", cap.getValue().video().getOriginalFilename());
+    }
+
+    @Test
+    @DisplayName("重传视频调用服务并提示成功")
+    void reuploadVideoInvokesService() throws Exception {
+        when(service.reuploadVideo(6L)).thenReturn(true);
+
+        mockMvc.perform(post("/admin/region-welcome/6/reupload-video").with(csrf()))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/admin/region-welcome"))
+            .andExpect(flash().attribute("message", containsString("视频")));
+
+        verify(service).reuploadVideo(6L);
+    }
+
+    @Test
+    @DisplayName("视频素材上传失败给出对应提示")
+    void videoUploadFailedShowsWarning() throws Exception {
+        when(service.create(any()))
+            .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false, true));
+
+        mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
+                .param("regionCity", "佛山市").param("regionDistrict", "禅城区").param("enabled", "on"))
+            .andExpect(redirectedUrl("/admin/region-welcome"))
+            .andExpect(flash().attribute("message", containsString("视频")));
     }
 
     @Test

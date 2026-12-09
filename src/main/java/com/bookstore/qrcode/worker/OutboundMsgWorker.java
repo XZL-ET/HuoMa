@@ -279,6 +279,8 @@ public class OutboundMsgWorker {
         }
         Map<String, Object> mpAttach = regionCfg == null ? null
             : regionWelcomeService.buildMiniProgramAttachment(regionCfg);
+        Map<String, Object> videoAttach = regionCfg == null ? null
+            : regionWelcomeService.buildVideoAttachment(regionCfg);
 
         // 文书地区覆盖：命中文书地区且配置了欢迎语时优先于地区欢迎语
         if (qrCodeId != null && regionCity != null && regionDistrict != null) {
@@ -354,37 +356,7 @@ public class OutboundMsgWorker {
         // When welcome_code is available, attach form link directly — one API call for both.
         boolean sent = false;
         if (!isBlank(welcomeCode)) {
-            List<Map<String, Object>> attachments = new ArrayList<>();
-            if (formAttach != null) attachments.add(formAttach);
-            if (mpAttach != null) attachments.add(mpAttach);
-            List<Map<String, Object>> sendAttachments = attachments.isEmpty() ? null : attachments;
-            try {
-                log.info("send_welcome_msg 请求: welcomeCode={}, text.len={}, hasAttach={}",
-                    welcomeCode.substring(0, Math.min(20, welcomeCode.length())),
-                    welcomeText != null ? welcomeText.length() : 0,
-                    sendAttachments != null);
-                wecomApi.sendWelcomeMsg(welcomeCode, welcomeText, sendAttachments);
-                sent = true;
-                log.info("欢迎语+表单已通过 send_welcome_msg 发送: to={}, hasForm={}, hasMiniProgram={}",
-                    externalUserId, formAttach != null, mpAttach != null);
-            } catch (Exception e) {
-                if (mpAttach != null) {
-                    log.warn("带小程序卡的 send_welcome_msg 失败，去掉小程序卡重试一次: external={}",
-                        externalUserId, e);
-                    try {
-                        wecomApi.sendWelcomeMsg(welcomeCode, welcomeText,
-                            formAttach != null ? List.of(formAttach) : null);
-                        sent = true;
-                    } catch (Exception retryEx) {
-                        log.warn("去掉小程序卡重试仍失败，降级到 sendMessage: external={}",
-                            externalUserId, retryEx);
-                    }
-                } else {
-                    // welcome_code expired (valid ~20s) or already used — fallback to sendMessage
-                    // 不在此处检测添加失败：welcome_code 过期是常态，真正的失败由降级路径 sendMessage 判定
-                    log.warn("send_welcome_msg 失败，降级到 sendMessage: external={}", externalUserId, e);
-                }
-            }
+            sent = sendWelcomeWithDegrade(externalUserId, welcomeCode, welcomeText, formAttach, mpAttach, videoAttach);
         }
         if (!sent) {
             try {
@@ -428,6 +400,42 @@ public class OutboundMsgWorker {
             log.info("未发送卡片: to={}, qrCodeId={}, 原因: 无文书地区配置且 formTemplateId=null (活码未绑定且分组未设置默认表单模板)",
                 externalUserId, qrCodeId);
         }
+    }
+
+    private boolean sendWelcomeWithDegrade(String externalUserId, String welcomeCode, String text,
+            Map<String, Object> form, Map<String, Object> mp, Map<String, Object> video) {
+        List<List<Map<String, Object>>> plans = new ArrayList<>();
+        addDistinct(plans, attachList(form, mp, video)); // 全量
+        addDistinct(plans, attachList(form, mp));        // 去视频
+        addDistinct(plans, attachList(form));            // 仅表单卡
+        for (int i = 0; i < plans.size(); i++) {
+            List<Map<String, Object>> att = plans.get(i).isEmpty() ? null : plans.get(i);
+            try {
+                wecomApi.sendWelcomeMsg(welcomeCode, text, att);
+                log.info("欢迎语已发送，附件数={}, to={}", att == null ? 0 : att.size(), externalUserId);
+                return true;
+            } catch (Exception e) {
+                if (i == plans.size() - 1) {
+                    log.warn("send_welcome_msg 最后一级失败，降级到 sendMessage: to={}", externalUserId, e);
+                } else {
+                    log.warn("send_welcome_msg 第 {}/{} 级失败，降级重试: to={}",
+                        i + 1, plans.size(), externalUserId, e);
+                }
+            }
+        }
+        return false;
+    }
+
+    @SafeVarargs
+    private static List<Map<String, Object>> attachList(Map<String, Object>... items) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Map<String, Object> it : items) if (it != null) list.add(it);
+        return list;
+    }
+
+    private static void addDistinct(List<List<Map<String, Object>>> plans,
+                                    List<Map<String, Object>> plan) {
+        if (!plans.contains(plan)) plans.add(plan);
     }
 
     /**

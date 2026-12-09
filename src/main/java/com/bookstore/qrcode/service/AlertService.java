@@ -745,19 +745,20 @@ public class AlertService {
     }
 
     /**
-     * 地区欢迎语小程序卡封面素材每日保温重传失败告警（合并为一条系统级告警）。
+     * 地区欢迎语小程序卡封面/视频素材每日保温重传失败告警（合并为一条系统级告警）。
      *
-     * <p>detail 含机器可读的 {@code failed_count} 与中文说明；该类型为全局条件类，
-     * {@link #createAlert} 会把多次运行合并为同一条 open 行，避免逐行刷屏。</p>
+     * <p>保温任务同时续期封面与视频素材；detail 含机器可读的 {@code failed_count}
+     * 与中文说明。该类型为全局条件类，{@link #createAlert} 会把多次运行合并为同一条
+     * open 行，避免逐行刷屏。</p>
      *
-     * @param failedCount 本次保温重传失败的行数
+     * @param failedCount 本次保温重传失败的行数（封面与视频合并计数）
      */
     public void alertRegionMediaWarmFailed(int failedCount) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("failed_count", failedCount);
-        detail.put("reason", "地区欢迎语小程序卡封面素材每日保温重传失败 " + failedCount
-            + " 条；对应区县的小程序卡将在素材过期后自动停发（欢迎语与表单卡不受影响），"
-            + "请去『地区欢迎语』页重新上传封面。");
+        detail.put("reason", "地区欢迎语小程序卡封面/视频素材每日保温重传失败 " + failedCount
+            + " 条；对应配置的卡或视频将在素材过期后自动停发（欢迎语与表单卡不受影响），"
+            + "请去『地区欢迎语』页检查封面与视频素材并分别重新上传。");
         createAlert(null, "region_media_warm_fail", AgentAlert.AlertSeverity.medium,
             detail, AgentAlert.AutoAction.none, null);
     }

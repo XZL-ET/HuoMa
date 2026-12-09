@@ -12,6 +12,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("FileStorageService 存储键 API")
@@ -44,5 +45,27 @@ class FileStorageServiceKeyTest {
         assertTrue(url.startsWith("/uploads/mp-covers/"));
         String filename = url.substring(url.lastIndexOf('/') + 1);
         assertTrue(Files.exists(tempDir.resolve(filename)));
+    }
+
+    @Test
+    void storeVideoRoundTripsUnderWelcomeVideosDir() {
+        ReflectionTestUtils.setField(service, "welcomeVideosDir", tempDir.toString());
+        var file = new MockMultipartFile("f", "intro.mp4", "video/mp4", "vid".getBytes());
+
+        var stored = service.storeVideo(file, "welcome-videos");
+
+        assertTrue(stored.key().startsWith("welcome-videos/"));
+        assertTrue(stored.key().endsWith(".mp4"));
+        assertArrayEquals("vid".getBytes(), service.readBytesByKey(stored.key()));
+        service.deleteByKey(stored.key());
+        assertNull(service.readBytesByKey(stored.key()));
+    }
+
+    @Test
+    void storeVideoRejectsNonMp4() {
+        ReflectionTestUtils.setField(service, "welcomeVideosDir", tempDir.toString());
+        var file = new MockMultipartFile("f", "a.avi", "video/x-msvideo", "x".getBytes());
+        assertThrows(RuntimeException.class,
+            () -> service.storeVideo(file, "welcome-videos"));
     }
 }

@@ -362,6 +362,10 @@ CREATE TABLE IF NOT EXISTS region_welcome_config (
     mp_cover_key VARCHAR(512),
     mp_pic_media_id VARCHAR(512),
     mp_media_uploaded_at TIMESTAMP,
+    video_key VARCHAR(512),
+    video_url VARCHAR(512),
+    video_media_id VARCHAR(512),
+    video_media_uploaded_at TIMESTAMP,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
