@@ -37,6 +37,9 @@ public class DocRegionConfigService {
     /** 目录 PDF 上传大小上限：20MB。 */
     static final long MAX_CATALOG_BYTES = 20L * 1024 * 1024;
 
+    /** 加好友欢迎语最大字数。 */
+    public static final int WELCOME_TEXT_MAX = 500;
+
     private static final String TARGET_TYPE = "doc_region";
 
     private final DocRegionConfigRepository regionRepo;
@@ -49,11 +52,12 @@ public class DocRegionConfigService {
     private final SchoolSelectionService schoolSelectionService;
 
     /**
-     * 保存表单：地区、模板、启用开关与本次提交的文本/电话变量。
-     * {@code textVars} 只覆盖模板声明的 TEXT/PHONE 变量，文件变量走 upload。
+     * 保存表单：地区、模板、启用开关、加好友欢迎语与本次提交的文本/电话变量。
+     * {@code welcomeText} 为空表示沿用现有欢迎语继承链；{@code textVars} 只覆盖模板声明的
+     * TEXT/PHONE 变量，文件变量走 upload。
      */
     public record SaveForm(String regionCity, String regionDistrict, Long templateId,
-                           Boolean enabled, Map<String, String> textVars) {
+                           Boolean enabled, String welcomeText, Map<String, String> textVars) {
     }
 
     /** 查找已启用的地区配置；入参空白视为未配置。 */
@@ -110,6 +114,7 @@ public class DocRegionConfigService {
             .enabled(form.enabled() == null ? Boolean.TRUE : form.enabled())
             .build();
         config.setVariables(writeVariables(applyTextVars(new LinkedHashMap<>(), form.textVars(), template)));
+        config.setWelcomeText(normalizeWelcome(form.welcomeText()));
 
         DocRegionConfig saved = regionRepo.save(config);
         operationLogService.log(operator, "create", TARGET_TYPE, String.valueOf(saved.getId()),
@@ -138,6 +143,7 @@ public class DocRegionConfigService {
             config.setEnabled(form.enabled());
         }
         config.setVariables(writeVariables(variables));
+        config.setWelcomeText(normalizeWelcome(form.welcomeText()));
 
         DocRegionConfig saved = regionRepo.save(config);
         operationLogService.log(operator, "update", TARGET_TYPE, String.valueOf(id),
@@ -319,6 +325,21 @@ public class DocRegionConfigService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("地区变量序列化失败", e);
         }
+    }
+
+    /** 欢迎语去首尾空白；空白视为未配置；超过 500 字拒绝。 */
+    private static String normalizeWelcome(String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > WELCOME_TEXT_MAX) {
+            throw new IllegalArgumentException("欢迎语不能超过 " + WELCOME_TEXT_MAX + " 字");
+        }
+        return trimmed;
     }
 
     private static String requireText(String value, String message) {

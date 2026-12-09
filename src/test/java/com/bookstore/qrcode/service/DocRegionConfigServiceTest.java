@@ -106,7 +106,7 @@ class DocRegionConfigServiceTest {
             .thenReturn(false);
 
         DocRegionConfig saved = service.update(1L,
-            new DocRegionConfigService.SaveForm("兰州市", "城关区", 1L, true,
+            new DocRegionConfigService.SaveForm("兰州市", "城关区", 1L, true, null,
                 Map.of("policy_text", "新政策", "unknown_key", "忽略")),
             "admin");
 
@@ -124,7 +124,7 @@ class DocRegionConfigServiceTest {
             .thenReturn(true);
 
         assertThatThrownBy(() -> service.create(
-            new DocRegionConfigService.SaveForm("兰州市", "城关区", 1L, true, Map.of()), "admin"))
+            new DocRegionConfigService.SaveForm("兰州市", "城关区", 1L, true, null, Map.of()), "admin"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("已存在");
 
@@ -139,7 +139,7 @@ class DocRegionConfigServiceTest {
             .thenReturn(false);
 
         DocRegionConfig saved = service.create(new DocRegionConfigService.SaveForm(
-            "兰州市", "城关区", 1L, true,
+            "兰州市", "城关区", 1L, true, null,
             Map.of("policy_text", "政策A", "bureau_supervision_phone", "0931-1234567",
                 "directory_pdf", "不是文本", "unknown", "忽略")), "admin");
 
@@ -148,6 +148,57 @@ class DocRegionConfigServiceTest {
             .containsEntry("bureau_supervision_phone", "0931-1234567")
             .doesNotContainKeys("directory_pdf", "unknown");
         verify(operationLogService).log(eq("admin"), eq("create"), eq("doc_region"), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("创建保存欢迎语并去除首尾空白")
+    void 创建保存欢迎语() {
+        when(regionRepo.existsByRegionCityAndRegionDistrictAndIdNot("兰州市", "城关区", -1L))
+            .thenReturn(false);
+
+        DocRegionConfig saved = service.create(new DocRegionConfigService.SaveForm(
+            "兰州市", "城关区", 1L, true, "  家长您好  ", Map.of()), "admin");
+
+        assertThat(saved.getWelcomeText()).isEqualTo("家长您好");
+    }
+
+    @Test
+    @DisplayName("欢迎语仅空白视为未配置")
+    void 欢迎语空白视为未配置() {
+        when(regionRepo.existsByRegionCityAndRegionDistrictAndIdNot("兰州市", "城关区", -1L))
+            .thenReturn(false);
+
+        DocRegionConfig saved = service.create(new DocRegionConfigService.SaveForm(
+            "兰州市", "城关区", 1L, true, "   ", Map.of()), "admin");
+
+        assertThat(saved.getWelcomeText()).isNull();
+    }
+
+    @Test
+    @DisplayName("欢迎语超过 500 字被拒绝且不落库")
+    void 欢迎语超长被拒绝() {
+        assertThatThrownBy(() -> service.create(new DocRegionConfigService.SaveForm(
+            "兰州市", "城关区", 1L, true, "字".repeat(501), Map.of()), "admin"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("500");
+
+        verify(regionRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("更新可清空欢迎语")
+    void 更新清空欢迎语() {
+        DocRegionConfig existing = DocRegionConfig.builder()
+            .id(1L).regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .welcomeText("旧欢迎语").build();
+        when(regionRepo.findById(1L)).thenReturn(Optional.of(existing));
+        when(regionRepo.existsByRegionCityAndRegionDistrictAndIdNot("兰州市", "城关区", 1L))
+            .thenReturn(false);
+
+        DocRegionConfig saved = service.update(1L, new DocRegionConfigService.SaveForm(
+            "兰州市", "城关区", 1L, true, "", Map.of()), "admin");
+
+        assertThat(saved.getWelcomeText()).isNull();
     }
 
     private static MultipartFile pdf(String name) {

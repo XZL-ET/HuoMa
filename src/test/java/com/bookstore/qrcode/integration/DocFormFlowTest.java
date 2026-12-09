@@ -108,7 +108,7 @@ class DocFormFlowTest extends BaseIntegrationTest {
         textVars.put("policy_text", "根据教育部门有关规定，教辅材料由家长自愿申请学校代购。");
         textVars.put("bureau_supervision_phone", "0931-1111111");
         regionService.create(new DocRegionConfigService.SaveForm(
-            CITY, DISTRICT, template.getId(), true, textVars), "tester");
+            CITY, DISTRICT, template.getId(), true, null, textVars), "tester");
 
         QrCode qr = qrCodeRepo.save(QrCode.builder()
             .schoolName(SCHOOL_NAME)

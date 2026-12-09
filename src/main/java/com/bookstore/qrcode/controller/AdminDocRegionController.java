@@ -313,7 +313,7 @@ public class AdminDocRegionController {
                 textVars.put(name.substring("var_".length()), entry.getValue()[0]);
             }
         }
-        return new DocRegionConfigService.SaveForm(city, district, templateId, enabled, textVars);
+        return new DocRegionConfigService.SaveForm(city, district, templateId, enabled, null, textVars);
     }
 
     private static String operator(Authentication authentication) {
