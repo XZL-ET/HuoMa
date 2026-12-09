@@ -12,6 +12,7 @@ import com.bookstore.qrcode.repository.SchoolRepository;
 import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocTemplateService;
 import com.bookstore.qrcode.service.OperationLogService;
+import com.bookstore.qrcode.service.SchoolSelectionService;
 import com.bookstore.qrcode.service.SchoolSupervisionPhoneService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -33,7 +35,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -52,6 +56,7 @@ class AdminDocRegionControllerWebTest {
     @MockBean private DocRegionConfigService regionService;
     @MockBean private DocTemplateService templateService;
     @MockBean private SchoolSupervisionPhoneService phoneService;
+    @MockBean private SchoolSelectionService schoolSelectionService;
     @MockBean private QrCodeRepository qrCodeRepo;
     @MockBean private SchoolRepository schoolRepo;
     @MockBean private OperationLogService operationLogService;
@@ -142,5 +147,44 @@ class AdminDocRegionControllerWebTest {
             .doesNotContainKey("other");
         assertThat(captor.getValue().enabled()).isTrue();
         assertThat(captor.getValue().regionCity()).isEqualTo("兰州市");
+    }
+
+    @Test
+    @DisplayName("按年级目录变量渲染已上传年级与未上传提示")
+    void 按年级目录渲染() throws Exception {
+        DocTemplate template = DocTemplate.builder().id(1L).name("意向确认单").title("标题")
+            .schemaJson("{\"sections\":[]}").build();
+        DocRegionConfig config = DocRegionConfig.builder().id(1L)
+            .regionCity("兰州市").regionDistrict("城关区").templateId(1L).enabled(true)
+            .variables("{\"directory_pdf\":{\"grades\":{\"一年级\":{\"url\":\"https://oss/g1.pdf\",\"key\":\"k1\"}}}}")
+            .build();
+        when(templateService.listAll()).thenReturn(List.of(template));
+        when(regionService.listAll()).thenReturn(List.of(config));
+        when(regionService.variablesOf(1L)).thenReturn(List.of(
+            new DocSchema.Variable("directory_pdf", "教辅目录", DocSchema.KIND_FILE, true)));
+        when(regionService.parseVariables(config)).thenReturn(Map.of(
+            "directory_pdf", Map.of("grades", Map.of(
+                "一年级", Map.of("url", "https://oss/g1.pdf", "key", "k1")))));
+        when(schoolSelectionService.listGradesForRegion("兰州市", "城关区"))
+            .thenReturn(List.of("一年级", "二年级"));
+        when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(List.of());
+
+        mockMvc.perform(get("/admin/doc-regions"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("已上传")))
+            .andExpect(content().string(containsString("一年级")))
+            .andExpect(content().string(containsString("二年级")));
+    }
+
+    @Test
+    @DisplayName("上传按年级目录传递 grade 参数")
+    void 上传按年级传参() throws Exception {
+        mockMvc.perform(multipart("/admin/doc-regions/1/upload-variable")
+                .file(new MockMultipartFile("file", "g1.pdf", "application/pdf", new byte[]{1}))
+                .param("key", "directory_pdf").param("grade", "一年级").with(csrf()))
+            .andExpect(status().is3xxRedirection());
+
+        verify(regionService).uploadVariable(eq(1L), eq("directory_pdf"), eq("一年级"),
+            any(), eq("admin"));
     }
 }

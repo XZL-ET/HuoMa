@@ -9,6 +9,7 @@ import com.bookstore.qrcode.repository.SchoolRepository;
 import com.bookstore.qrcode.service.DocRegionConfigService;
 import com.bookstore.qrcode.service.DocTemplateService;
 import com.bookstore.qrcode.service.OperationLogService;
+import com.bookstore.qrcode.service.SchoolSelectionService;
 import com.bookstore.qrcode.service.SchoolSupervisionPhoneService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,15 +55,17 @@ public class AdminDocRegionController {
     private final SchoolRepository schoolRepo;
     private final OperationLogService operationLogService;
     private final ObjectMapper objectMapper;
+    private final SchoolSelectionService schoolSelectionService;
 
-    /** 变量渲染行：声明信息 + 已存值（文本）或文件访问地址。 */
-    public record VarRow(String key, String label, String kind, String textValue, String fileUrl) {
+    /** 变量渲染行：声明信息 + 已存值（文本）或文件访问地址；byGrade 时附各年级文件与未上传年级。 */
+    public record VarRow(String key, String label, String kind, String textValue, String fileUrl,
+                         boolean byGrade, Map<String, String> gradeUrls, List<String> missingGrades) {
     }
 
-    /** 地区配置列表行：配置 + 模板名 + 声明变量 / 文件变量 + 未使用旧变量 key + 已存变量 JSON。 */
+    /** 地区配置列表行：配置 + 模板名 + 声明变量 / 文件变量 + 未使用旧变量 key + 已存变量 JSON + 年级候选。 */
     public record RegionRow(DocRegionConfig config, String templateName,
                             List<VarRow> vars, List<VarRow> fileVars,
-                            List<String> unusedKeys, String valuesJson) {
+                            List<String> unusedKeys, String valuesJson, List<String> gradeOptions) {
     }
 
     /** 模板下拉候选：id/name + 声明的变量（供新建模态框动态渲染输入）。 */
@@ -163,11 +166,12 @@ public class AdminDocRegionController {
     @PostMapping("/{id}/upload-variable")
     public String uploadVariable(@PathVariable Long id,
                                  @RequestParam String key,
+                                 @RequestParam(value = "grade", required = false) String grade,
                                  @RequestParam(value = "file", required = false) MultipartFile file,
                                  Authentication authentication,
                                  RedirectAttributes redirect) {
         try {
-            regionService.uploadVariable(id, key, null, file, operator(authentication));
+            regionService.uploadVariable(id, key, grade, file, operator(authentication));
             redirect.addFlashAttribute("message", "目录文件已上传");
         } catch (Exception e) {
             log.warn("上传地区目录文件失败: id={}, key={}", id, key, e);
@@ -233,17 +237,35 @@ public class AdminDocRegionController {
         Map<String, Object> stored = regionService.parseVariables(config);
         List<DocSchema.Variable> declared = template == null
             ? List.of() : regionService.variablesOf(template.getId());
+        List<String> candidates = schoolSelectionService.listGradesForRegion(
+            config.getRegionCity(), config.getRegionDistrict());
+        if (candidates == null) {
+            candidates = List.of();
+        }
         Set<String> declaredKeys = new LinkedHashSet<>();
         List<VarRow> rows = new ArrayList<>();
         for (DocSchema.Variable variable : declared) {
             declaredKeys.add(variable.key());
             Object value = stored.get(variable.key());
             String textValue = value instanceof String s ? s : null;
+            Map<String, String> gradeUrls = new LinkedHashMap<>();
+            if (variable.byGrade() && value instanceof Map<?, ?> map
+                && map.get("grades") instanceof Map<?, ?> grades) {
+                grades.forEach((grade, entry) -> {
+                    if (entry instanceof Map<?, ?> file && file.get("url") != null) {
+                        gradeUrls.put(String.valueOf(grade), String.valueOf(file.get("url")));
+                    }
+                });
+            }
             String fileUrl = null;
-            if (value instanceof Map<?, ?> map && map.get("url") != null) {
+            if (!variable.byGrade() && value instanceof Map<?, ?> map && map.get("url") != null) {
                 fileUrl = String.valueOf(map.get("url"));
             }
-            rows.add(new VarRow(variable.key(), variable.label(), variable.kind(), textValue, fileUrl));
+            List<String> missingGrades = variable.byGrade()
+                ? candidates.stream().filter(g -> !gradeUrls.containsKey(g)).toList()
+                : List.of();
+            rows.add(new VarRow(variable.key(), variable.label(), variable.kind(), textValue,
+                fileUrl, variable.byGrade(), gradeUrls, missingGrades));
         }
         List<String> unusedKeys = stored.keySet().stream()
             .filter(key -> !declaredKeys.contains(key))
@@ -251,8 +273,11 @@ public class AdminDocRegionController {
         List<VarRow> fileVars = rows.stream()
             .filter(row -> DocSchema.KIND_FILE.equals(row.kind()))
             .toList();
+        Set<String> gradeOptions = new LinkedHashSet<>(candidates);
+        rows.stream().filter(VarRow::byGrade)
+            .forEach(row -> gradeOptions.addAll(row.gradeUrls().keySet()));
         return new RegionRow(config, template == null ? null : template.getName(),
-            rows, fileVars, unusedKeys, valuesJson(stored));
+            rows, fileVars, unusedKeys, valuesJson(stored), new ArrayList<>(gradeOptions));
     }
 
     private String valuesJson(Map<String, Object> stored) {

@@ -47,8 +47,18 @@
                         <div th:each="v : ${row.vars}" class="small">
                             <span class="text-muted" th:text="${v.label} + '：'"></span>
                             <span th:if="${v.kind == 'FILE'}">
-                                <a th:if="${v.fileUrl != null}" th:href="${v.fileUrl}" target="_blank">查看文件</a>
-                                <span th:if="${v.fileUrl == null}" class="text-danger">未上传</span>
+                                <span th:if="${!v.byGrade}">
+                                    <a th:if="${v.fileUrl != null}" th:href="${v.fileUrl}" target="_blank">查看文件</a>
+                                    <span th:if="${v.fileUrl == null}" class="text-danger">未上传</span>
+                                </span>
+                                <span th:if="${v.byGrade}">
+                                    <span th:if="${!v.gradeUrls.isEmpty()}" class="text-muted">已上传：</span>
+                                    <a th:each="g : ${v.gradeUrls}" th:href="${g.value}" target="_blank"
+                                       th:text="${g.key + ' '}" class="me-1"></a>
+                                    <span th:if="${!v.missingGrades.isEmpty()}"
+                                          class="text-secondary"
+                                          th:text="${(!v.gradeUrls.isEmpty() ? '；' : '') + '未上传：' + #strings.listJoin(v.missingGrades, ' ')}"></span>
+                                </span>
                             </span>
                             <span th:if="${v.kind != 'FILE'}"
                                   th:text="${v.textValue != null and !v.textValue.isBlank() ? #strings.abbreviate(v.textValue, 40) : '（空）'}"></span>
@@ -68,9 +78,15 @@
                               th:action="@{/admin/doc-regions/{id}/upload-variable(id=${row.config.id})}"
                               method="post" enctype="multipart/form-data"
                               class="d-inline-flex align-items-center gap-1 me-1">
-                            <select name="key" class="form-select form-select-sm" style="width:auto">
+                            <select name="key" class="form-select form-select-sm upload-key-select" style="width:auto">
                                 <option th:each="v : ${row.fileVars}" th:value="${v.key}"
+                                        th:attr="data-by-grade=${v.byGrade}"
                                         th:text="${v.label}"></option>
+                            </select>
+                            <select name="grade" class="form-select form-select-sm grade-select"
+                                    style="width:auto;display:none" disabled>
+                                <option value="">年级</option>
+                                <option th:each="g : ${row.gradeOptions}" th:value="${g}" th:text="${g}"></option>
                             </select>
                             <input type="file" name="file" class="form-control form-control-sm"
                                    accept=".pdf" style="width:170px" required>
@@ -352,10 +368,18 @@
             if (v.kind === 'FILE') {
                 var info = document.createElement('div');
                 info.className = 'form-text';
-                var existing = values[v.key] && values[v.key].url;
-                info.innerHTML = existing
-                    ? '当前文件：<a href="' + escapeHtml(existing) + '" target="_blank">查看</a>；如需替换请保存后用列表行的「上传」按钮。'
-                    : '保存后请在列表行用「上传」按钮上传 PDF。';
+                if (v.byGrade) {
+                    var graded = values[v.key] && values[v.key].grades;
+                    var count = graded ? Object.keys(graded).length : 0;
+                    info.textContent = count > 0
+                        ? '已按年级上传 ' + count + ' 个年级，请在列表行上传/替换。'
+                        : '按年级区分：保存后请在列表行选择年级上传对应 PDF。';
+                } else {
+                    var existing = values[v.key] && values[v.key].url;
+                    info.innerHTML = existing
+                        ? '当前文件：<a href="' + escapeHtml(existing) + '" target="_blank">查看</a>；如需替换请保存后用列表行的「上传」按钮。'
+                        : '保存后请在列表行用「上传」按钮上传 PDF。';
+                }
                 wrap.appendChild(info);
                 container.appendChild(wrap);
                 return;
@@ -417,6 +441,22 @@
             });
         });
     }
+
+    // 上传表单：所选文件变量按年级区分时才显示/启用年级下拉
+    document.querySelectorAll('form .upload-key-select').forEach(function (keySel) {
+        var form = keySel.closest('form');
+        var gradeSel = form ? form.querySelector('.grade-select') : null;
+        if (!gradeSel) return;
+        function syncGrade() {
+            var opt = keySel.options[keySel.selectedIndex];
+            var byGrade = opt && opt.getAttribute('data-by-grade') === 'true';
+            gradeSel.style.display = byGrade ? '' : 'none';
+            gradeSel.disabled = !byGrade;
+            if (!byGrade) gradeSel.value = '';
+        }
+        keySel.addEventListener('change', syncGrade);
+        syncGrade();
+    });
 })();
 </script>
 </main>
