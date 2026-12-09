@@ -118,6 +118,7 @@
     var currentAllianceSchoolId = '';
     var signatureState = null;           // {canvas, required, isDrawn()}
     var selectedStage = null, selectedSchool = null, allSchools = [];
+    var gradedLinks = [];                // [{block, link, tip}] 按年级切换的文件链接
 
     // ===== 小工具 =====
     function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
@@ -192,15 +193,53 @@
     }
 
     function renderLink(parent, block) {
+        if (block.byGrade) {
+            var wrap = el('div', 'mb-2');
+            var link = el('a', 'btn btn-sm btn-outline-primary mb-2');
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = block.label || '查看文件';
+            link.style.display = 'none';
+            var tip = el('span', 'text-muted small d-block');
+            tip.textContent = '该年级目录暂未上传';
+            tip.style.display = 'none';
+            wrap.appendChild(link);
+            wrap.appendChild(tip);
+            parent.appendChild(wrap);
+            gradedLinks.push({ block: block, link: link, tip: tip });
+            return;
+        }
         var vars = regionVars[block.key];
         var url = vars && typeof vars === 'object' ? vars.url : (typeof vars === 'string' ? vars : '');
         if (!isHttpUrl(url)) return;
-        var link = el('a', 'btn btn-sm btn-outline-primary mb-2');
-        link.href = String(url).trim();
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = block.label || '查看文件';
-        parent.appendChild(link);
+        var a = el('a', 'btn btn-sm btn-outline-primary mb-2');
+        a.href = String(url).trim();
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = block.label || '查看文件';
+        parent.appendChild(a);
+    }
+
+    // 按所选年级切换文件链接：未选年级隐藏；缺该年级文件显示提示
+    function updateGradedLinks() {
+        var gradeEl = document.getElementById('field-grade');
+        var grade = gradeEl ? gradeEl.value : '';
+        gradedLinks.forEach(function (item) {
+            var raw = grade ? (((regionVars[item.block.key] || {}).grades) || {})[grade] : null;
+            var url = raw && typeof raw === 'object' ? raw.url : '';
+            if (!grade) {
+                item.link.style.display = 'none';
+                item.tip.style.display = 'none';
+            } else if (isHttpUrl(url)) {
+                item.link.href = String(url).trim();
+                item.link.style.display = '';
+                item.tip.style.display = 'none';
+            } else {
+                item.link.style.display = 'none';
+                item.tip.textContent = '该年级目录暂未上传';
+                item.tip.style.display = '';
+            }
+        });
     }
 
     function renderConsent(parent, block, s, b) {
@@ -616,6 +655,11 @@
     } else {
         populateGrades([]);
     }
+    var gradeSelect = document.getElementById('field-grade');
+    if (gradeSelect) {
+        gradeSelect.addEventListener('change', updateGradedLinks);
+    }
+    updateGradedLinks();
     if (schoolMode === 'COUNTY') {
         setupCountyCascade();
     } else if (schoolMode === 'ALLIANCE') {

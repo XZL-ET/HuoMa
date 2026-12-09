@@ -32,10 +32,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -163,6 +165,37 @@ class DocControllerWebTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("教辅材料自愿购买确认书")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("城关一小")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("0931-1")));
+    }
+
+    @Test
+    @DisplayName("填写页透传按年级链接数据")
+    void 填写页透传按年级数据() throws Exception {
+        DocRegionConfig gradedRegion = DocRegionConfig.builder().id(5L)
+            .regionCity("兰州市").regionDistrict("城关区").templateId(9L).enabled(true)
+            .variables("{\"directory_pdf\":{\"grades\":{\"一年级\":{\"url\":\"https://oss/g1.pdf\",\"key\":\"k1\"}}}}")
+            .build();
+        DocTemplate gradedTemplate = DocTemplate.builder().id(9L).name("意向确认单")
+            .title("教辅材料自愿购买确认书")
+            .schemaJson("{\"sections\":[{\"blocks\":[{\"type\":\"link\",\"key\":\"directory_pdf\","
+                + "\"label\":\"点击查看教辅目录\",\"byGrade\":true}]}]}")
+            .build();
+        when(linkSigner.verify(1L, 2L, "good")).thenReturn(true);
+        when(qrCodeRepo.findById(1L)).thenReturn(Optional.of(qr()));
+        when(regionConfigService.findEnabled("兰州市", "城关区")).thenReturn(Optional.of(gradedRegion));
+        when(templateService.get(9L)).thenReturn(gradedTemplate);
+        when(submissionRepo.findByCustomerIdAndQrCodeIdAndVoidedFalseOrderBySubmittedAtAsc(2L, 1L))
+            .thenReturn(List.of());
+        when(schoolSelectionService.isCountyCode(org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        when(phoneService.findPhone("s1")).thenReturn(Optional.of("0931-1"));
+        when(schoolSelectionService.listGradesForSchool("s1")).thenReturn(List.of("一年级"));
+
+        mockMvc.perform(get("/doc/1").param("c", "2").param("sig", "good"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("doc/fill"))
+            .andExpect(model().attribute("schemaJson", containsString("\"byGrade\":true")))
+            .andExpect(model().attribute("regionVarsJson", containsString("\"grades\"")))
+            .andExpect(content().string(containsString("updateGradedLinks")))
+            .andExpect(content().string(containsString("该年级目录暂未上传")));
     }
 
     @Test
