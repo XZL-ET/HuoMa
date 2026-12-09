@@ -213,6 +213,69 @@ class RegionWelcomeSendingTest extends BaseIntegrationTest {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 视频附件
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("配了视频 → 表单卡、小程序卡之后追加视频，顺序正确")
+    void appendsVideoAfterCards() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
+        regionRepo.save(cardConfig()
+            .videoMediaId("V1").videoMediaUploadedAt(LocalDateTime.now().minusHours(1)).build());
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi).sendWelcomeMsg(eq("wc"), any(), captor.capture());
+        List<Map<String, Object>> a = captor.getValue();
+        assertEquals(3, a.size());
+        assertEquals("link", a.get(0).get("msgtype"));
+        assertEquals("miniprogram", a.get(1).get("msgtype"));
+        assertEquals("video", a.get(2).get("msgtype"));
+        assertEquals("V1", ((Map<?, ?>) a.get(2).get("video")).get("media_id"));
+    }
+
+    @Test
+    @DisplayName("视频素材过期 → 不发视频，仍发文本与卡片")
+    void expiredVideoDropped() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
+        regionRepo.save(cardConfig()
+            .videoMediaId("V1").videoMediaUploadedAt(LocalDateTime.now().minusDays(4)).build());
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi).sendWelcomeMsg(eq("wc"), any(), captor.capture());
+        List<Map<String, Object>> a = captor.getValue();
+        assertEquals(2, a.size());
+        assertEquals("link", a.get(0).get("msgtype"));
+        assertEquals("miniprogram", a.get(1).get("msgtype"));
+    }
+
+    @Test
+    @DisplayName("带视频发送失败 → 先丢视频重试成功，第二次保持表单卡+小程序卡")
+    void retryDropsVideoFirst() throws Exception {
+        FormTemplate tpl = seedFormTemplate();
+        QrCode qr = seedQrCode("原继承欢迎语", tpl.getId());
+        regionRepo.save(cardConfig()
+            .videoMediaId("V1").videoMediaUploadedAt(LocalDateTime.now().minusHours(1)).build());
+        doThrow(new WecomTransientException(-1, "boom", null)).doNothing()
+            .when(wecomApi).sendWelcomeMsg(any(), any(), any());
+
+        processEventMethod.invoke(outboundWorker, eventWithQrAndWelcomeCode(qr.getId(), "wc"));
+
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        verify(wecomApi, times(2)).sendWelcomeMsg(any(), any(), captor.capture());
+        List<Map<String, Object>> retry = captor.getValue();
+        assertEquals(2, retry.size());
+        assertEquals("link", retry.get(0).get("msgtype"));
+        assertEquals("miniprogram", retry.get(1).get("msgtype"));
+        verify(wecomApi, never()).sendMessage(anyString(), anyString(), anyString());
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 学校作用域优先
     // ═══════════════════════════════════════════════════════════════
 
