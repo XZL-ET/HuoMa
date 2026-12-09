@@ -169,32 +169,6 @@ public interface QrCodeRepository extends JpaRepository<QrCode, Long> {
          + "ORDER BY q.regionCity, q.regionDistrict")
     List<Object[]> findDistinctCityDistrictPairs();
 
-    /**
-     * 获取所有实际存在的「城市 + 区县 + 学校」组合（去重、按城市/区县/校名排序）。
-     * <p>
-     * 用于地区欢迎语配置页的「城市 → 区县 → 学校」三级联动下拉。每个元素为
-     * {@code Object[]{regionCity, regionDistrict, schoolId, schoolName}}，仅包含
-     * 已绑定学校（{@code schoolId} 非空）的活码。
-     * </p>
-     *
-     * @return 排重后的 (城市, 区县, 学校ID, 学校名) 组合列表
-     */
-    @Query("SELECT DISTINCT q.regionCity, q.regionDistrict, q.schoolId, q.schoolName FROM QrCode q "
-         + "WHERE q.regionCity IS NOT NULL AND q.regionDistrict IS NOT NULL "
-         + "AND q.schoolId IS NOT NULL AND q.schoolId <> '' AND q.schoolName IS NOT NULL "
-         + "ORDER BY q.regionCity, q.regionDistrict, q.schoolName")
-    List<Object[]> findDistinctCityDistrictSchool();
-
-    /**
-     * 按学校 ID 反查学校名称（去重）。全局唯一，正常仅一条，用于表单提交时补全校名。
-     *
-     * @param schoolId 学校企业微信 ID
-     * @return 匹配的学校名称列表，未找到返回空列表
-     */
-    @Query("SELECT DISTINCT q.schoolName FROM QrCode q "
-         + "WHERE q.schoolId = :schoolId AND q.schoolName IS NOT NULL")
-    List<String> findSchoolNamesBySchoolId(@Param("schoolId") String schoolId);
-
     /** 查询指定市州 + 区县下的全部活码（用于地区年级候选推导的特殊活码兜底判断） */
     List<QrCode> findByRegionCityAndRegionDistrict(String regionCity, String regionDistrict);
 

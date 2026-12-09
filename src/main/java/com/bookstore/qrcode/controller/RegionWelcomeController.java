@@ -1,7 +1,9 @@
 package com.bookstore.qrcode.controller;
 
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.entity.School;
 import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.repository.SchoolRepository;
 import com.bookstore.qrcode.service.RegionWelcomeConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +39,7 @@ public class RegionWelcomeController {
 
     private final RegionWelcomeConfigService service;
     private final QrCodeRepository qrCodeRepo;
+    private final SchoolRepository schoolRepo;
 
     /**
      * 列表行：配置实体 + 素材新鲜度状态 + 卡配置是否不完整，供模板渲染徽章。
@@ -65,9 +68,10 @@ public class RegionWelcomeController {
             }
         }
 
-        // 城市 → 区县 → 学校候选（{id,name}），供前端三级联动过滤
+        // 城市 → 区县 → 学校候选（{id,name}），供前端三级联动过滤。
+        // 取学校主数据表全量（未删除），而非仅已建活码的学校，便于运营为任意学校单独配置。
         Map<String, Map<String, List<Map<String, String>>>> cityDistrictSchools = new LinkedHashMap<>();
-        List<Object[]> schoolRows = qrCodeRepo.findDistinctCityDistrictSchool();
+        List<Object[]> schoolRows = schoolRepo.findAllCityDistrictSchools();
         if (schoolRows != null) {
             for (Object[] row : schoolRows) {
                 if (row == null || row.length < 4
@@ -152,15 +156,10 @@ public class RegionWelcomeController {
         if (schoolId == null || schoolId.isBlank()) {
             return "";
         }
-        List<String> names = qrCodeRepo.findSchoolNamesBySchoolId(schoolId);
-        if (names == null || names.isEmpty()) {
-            throw new IllegalArgumentException("学校不存在：" + schoolId);
-        }
-        String name = names.get(0);
-        if (name == null || name.isBlank()) {
-            throw new IllegalArgumentException("学校不存在：" + schoolId);
-        }
-        return name;
+        return schoolRepo.findBySchoolIdAndDeletedFalse(schoolId)
+            .map(School::getSchoolName)
+            .filter(name -> name != null && !name.isBlank())
+            .orElseThrow(() -> new IllegalArgumentException("学校不存在：" + schoolId));
     }
 
     @PostMapping("/{id}/delete")

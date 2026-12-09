@@ -3,8 +3,10 @@ package com.bookstore.qrcode.controller;
 import com.bookstore.qrcode.config.LoginSuccessHandler;
 import com.bookstore.qrcode.config.SecurityConfig;
 import com.bookstore.qrcode.entity.RegionWelcomeConfig;
+import com.bookstore.qrcode.entity.School;
 import com.bookstore.qrcode.repository.EmployeeRepository;
 import com.bookstore.qrcode.repository.QrCodeRepository;
+import com.bookstore.qrcode.repository.SchoolRepository;
 import com.bookstore.qrcode.service.RegionWelcomeConfigService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -53,6 +56,7 @@ class RegionWelcomeControllerRenderTest {
 
     @MockBean private RegionWelcomeConfigService service;
     @MockBean private QrCodeRepository qrCodeRepo;
+    @MockBean private SchoolRepository schoolRepo;
     @MockBean private EmployeeRepository employeeRepository;
     @MockBean(name = "rateLimitRedisTemplate") private StringRedisTemplate rateLimitRedisTemplate;
     @MockBean private LoginSuccessHandler loginSuccessHandler;
@@ -69,7 +73,9 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(List.of("禅城区"));
         when(qrCodeRepo.findDistinctCityDistrictPairs())
             .thenReturn(Collections.singletonList(new Object[]{"佛山市", "禅城区"}));
-        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
+        // 学校候选来自学校主数据表全量（未删除），而非已建活码的学校
+        when(schoolRepo.findAllCityDistrictSchools())
+            .thenReturn(Collections.singletonList(new Object[]{"佛山市", "禅城区", "SCH-A", "A校"}));
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
@@ -79,7 +85,9 @@ class RegionWelcomeControllerRenderTest {
             .andExpect(model().attribute("districts", List.of("禅城区")))
             .andExpect(model().attribute("cityDistricts",
                 Map.of("佛山市", List.of("禅城区"))))
-            .andExpect(model().attributeExists("cityDistrictSchools"));
+            .andExpect(model().attribute("cityDistrictSchools",
+                Map.of("佛山市", Map.of("禅城区",
+                    List.of(Map.of("id", "SCH-A", "name", "A校"))))));
     }
 
     @Test
@@ -100,7 +108,7 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
-        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
+        when(schoolRepo.findAllCityDistrictSchools()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())
@@ -160,7 +168,10 @@ class RegionWelcomeControllerRenderTest {
     @Test
     @DisplayName("新增绑定 schoolId，并由控制器按 schoolId 反查校名")
     void createBindsSchoolIdAndResolvesName() throws Exception {
-        when(qrCodeRepo.findSchoolNamesBySchoolId("SCH-A")).thenReturn(List.of("A校"));
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-A"))
+            .thenReturn(Optional.of(School.builder()
+                .schoolId("SCH-A").schoolName("A校")
+                .regionCity("佛山市").regionDistrict("禅城区").build()));
         when(service.create(any()))
             .thenReturn(new RegionWelcomeConfigService.SaveResult(new RegionWelcomeConfig(), false));
 
@@ -179,7 +190,7 @@ class RegionWelcomeControllerRenderTest {
     @Test
     @DisplayName("提交不存在的 schoolId → error flash，不调用 create")
     void unknownSchoolIdGoesToFlashError() throws Exception {
-        when(qrCodeRepo.findSchoolNamesBySchoolId("SCH-Z")).thenReturn(List.of());
+        when(schoolRepo.findBySchoolIdAndDeletedFalse("SCH-Z")).thenReturn(Optional.empty());
         mockMvc.perform(multipart("/admin/region-welcome/create").with(csrf())
                 .param("regionCity", "佛山市").param("regionDistrict", "禅城区").param("schoolId", "SCH-Z"))
             .andExpect(redirectedUrl("/admin/region-welcome"))
@@ -274,7 +285,7 @@ class RegionWelcomeControllerRenderTest {
         when(qrCodeRepo.findDistinctRegionCity()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctRegionDistrict()).thenReturn(Collections.emptyList());
         when(qrCodeRepo.findDistinctCityDistrictPairs()).thenReturn(Collections.emptyList());
-        when(qrCodeRepo.findDistinctCityDistrictSchool()).thenReturn(Collections.emptyList());
+        when(schoolRepo.findAllCityDistrictSchools()).thenReturn(Collections.emptyList());
 
         mockMvc.perform(get("/admin/region-welcome"))
             .andExpect(status().isOk())

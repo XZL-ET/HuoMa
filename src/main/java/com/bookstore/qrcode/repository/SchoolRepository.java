@@ -32,6 +32,14 @@ public interface SchoolRepository extends JpaRepository<School, Long> {
     List<School> findByRegionCityAndRegionDistrictAndDeletedFalseOrderBySchoolName(
             String regionCity, String regionDistrict);
 
+    /**
+     * 全部未删除学校的（市州, 区县, 学校ID, 学校名）。
+     * <p>供地区欢迎语按学校配置的下拉候选：显示该区县下全部学校，而不再局限于已建活码的学校。</p>
+     */
+    @Query("SELECT s.regionCity, s.regionDistrict, s.schoolId, s.schoolName FROM School s " +
+           "WHERE s.deleted = false ORDER BY s.regionCity, s.regionDistrict, s.schoolName")
+    List<Object[]> findAllCityDistrictSchools();
+
     /** 关键词搜索学校（名称、市州、区县模糊匹配） */
     @Query("SELECT s FROM School s WHERE s.deleted = false AND " +
            "(s.schoolName LIKE %:keyword% OR s.regionCity LIKE %:keyword% " +
