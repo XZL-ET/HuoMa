@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -145,5 +146,16 @@ class DocPdfWorkerTest {
 
         verify(generationService, never()).generateAndStore(any());
         verifyAcked("1-6");
+    }
+
+    @Test
+    @DisplayName("被 Spring 包装在 cause 里的 NOGROUP 也能识别")
+    void 包装异常里的NOGROUP可识别() {
+        // RedisSystemException 的 message 是「Error in execution」，NOGROUP 只在 cause 里
+        RuntimeException wrapped = new RuntimeException("Error in execution",
+            new IllegalStateException("NOGROUP No such key 'doc:pdf:stream'"));
+
+        assertThat(DocPdfWorker.isNoGroup(wrapped)).isTrue();
+        assertThat(DocPdfWorker.isNoGroup(new RuntimeException("boom"))).isFalse();
     }
 }

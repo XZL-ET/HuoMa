@@ -103,7 +103,7 @@ public class DocPdfWorker {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception e) {
-                if (e.getMessage() != null && e.getMessage().contains("NOGROUP")) {
+                if (isNoGroup(e)) {
                     createGroupIfMissing();
                     continue;
                 }
@@ -185,6 +185,19 @@ public class DocPdfWorker {
         }
         pdfGenerationService.generateAndStore(submission);
         log.info("文书 PDF 异步生成完成: submission={}", id);
+    }
+
+    /**
+     * Spring Data Redis 把 NOGROUP 包在 {@code RedisSystemException} 的 cause 里，
+     * 外层 message 只有「Error in execution」，必须沿 cause 链判断。
+     */
+    static boolean isNoGroup(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t.getMessage() != null && t.getMessage().contains("NOGROUP")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void createGroupIfMissing() {

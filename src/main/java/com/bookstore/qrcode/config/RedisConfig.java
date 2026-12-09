@@ -384,6 +384,29 @@ public class RedisConfig {
         return TRANSFER_CONSUMER_GROUP;
     }
 
+    /**
+     * 应用启动时自动创建文书 PDF Redis Stream Consumer Group。
+     * <p>
+     * 其它业务流都有此启动初始化，唯独文书 PDF 曾只依赖 Worker 消费异常时的兜底建组；
+     * 而 Spring 把 NOGROUP 包在 cause 里，兜底实际不生效，部署后消费组迟迟不存在，
+     * 成稿一直停在「生成中」。这里与其它流一样在启动时确保组存在。
+     * </p>
+     */
+    @Bean
+    public String docpdfConsumerGroup(
+            @Qualifier("stringRedisTemplate") StringRedisTemplate redisTemplate) {
+        try {
+            RecordId initId = redisTemplate.opsForStream()
+                .add(DOCPDF_STREAM_KEY, Map.of("_init", "1"));
+            redisTemplate.opsForStream().createGroup(DOCPDF_STREAM_KEY,
+                ReadOffset.from("0-0"), DOCPDF_CONSUMER_GROUP);
+            redisTemplate.opsForStream().delete(DOCPDF_STREAM_KEY, initId);
+        } catch (Exception e) {
+            // 消费组已存在，忽略
+        }
+        return DOCPDF_CONSUMER_GROUP;
+    }
+
     // ==================== Lettuce TCP Keepalive ====================
 
     /**
