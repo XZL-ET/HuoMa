@@ -21,7 +21,7 @@
     ]},
     { "title": "四、确认申请代购", "blocks": [
       {"type":"paragraph","text":"本人自愿申请学校代购选定教辅（具体选订科目见附表）。"},
-      {"type":"link","key":"directory_pdf","label":"点击查看教辅目录"},
+      {"type":"link","key":"directory_pdf","label":"点击查看教辅目录","byGrade":true},
       {"type":"consent","text":"我已阅读并同意上述政策说明","required":true},
       {"type":"signature","label":"家长确认签字","required":true},
       {"type":"date","label":"签字日期"}

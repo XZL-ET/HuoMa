@@ -134,7 +134,7 @@
         { value: 'readonly', icon: '☎️', label: '监督电话（自动带出）',
           desc: '自动显示学校或教育局监督电话，家长不用填' },
         { value: 'link', icon: '📎', label: '地区文件链接（如目录 PDF）',
-          desc: '家长点击可查看该地区上传的文件' },
+          desc: '家长点击可查看该地区上传的文件；可勾选按年级区分，家长选年级后显示对应文件' },
         { value: 'consent', icon: '✅', label: '同意条款',
           desc: '家长必须勾选「同意」才能提交' },
         { value: 'signature', icon: '🖋', label: '手写签字',
@@ -226,7 +226,7 @@
             case 'paragraph': return { type: 'paragraph', text: '' };
             case 'regionText': return { type: 'regionText', key: '', label: '' };
             case 'readonly': return { type: 'readonly', label: '学校监督电话', source: 'school_supervision_phone' };
-            case 'link': return { type: 'link', key: '', label: '' };
+            case 'link': return { type: 'link', key: '', label: '', byGrade: false };
             case 'consent': return { type: 'consent', text: '我已阅读并同意上述内容', required: true };
             case 'signature': return { type: 'signature', label: '家长确认签字', required: true };
             case 'date': return { type: 'date', label: '签字日期', mode: 'auto', required: false };
@@ -308,6 +308,7 @@
             case 'link':
                 out.key = String(b.key || '').trim();
                 out.label = String(b.label || '').trim();
+                if (b.byGrade) out.byGrade = true;
                 break;
             case 'consent':
                 out.text = b.text || '';
@@ -516,9 +517,15 @@
             var lab = addText(props, 'col-md-3', '标签', block.label);
             key.addEventListener('input', function () { block.key = this.value.trim(); });
             lab.addEventListener('input', function () { block.label = this.value.trim(); });
+            if (block.type === 'link') {
+                var byGrade = addCheck(props, 'col-md-3',
+                    '按年级区分（家长选年级后显示对应文件）', block.byGrade);
+                byGrade.addEventListener('change', function () { block.byGrade = this.checked; });
+            }
             props.appendChild(make('div', 'col-12 form-text mt-1', block.type === 'regionText'
                 ? '在「地区配置」里按这个 key 填写每个地区的正文（每个地区可不同），例如 policy_text。'
-                : '保存后在「地区配置」列表行上传文件（如目录 PDF），家长点击即可查看，例如 directory_pdf。'));
+                : '勾选按年级区分时，在「地区配置」里按年级逐个上传，家长选择年级后显示对应文件；'
+                    + '不勾选则按地区上传一份，例如 directory_pdf。'));
             return;
         }
 

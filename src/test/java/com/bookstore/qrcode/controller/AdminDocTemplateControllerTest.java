@@ -82,7 +82,8 @@ class AdminDocTemplateControllerTest {
             .andExpect(content().string(containsString("wecomTagGroups")))
             .andExpect(content().string(containsString("添加什么内容")))
             .andExpect(content().string(containsString("家长填写项")))
-            .andExpect(content().string(containsString("标准字段（学校/年级/班级）")));
+            .andExpect(content().string(containsString("标准字段（学校/年级/班级）")))
+            .andExpect(content().string(containsString("按年级区分")));
     }
 
     @Test
