@@ -148,6 +148,20 @@ class DocPdfServiceTest {
     }
 
     @Test
+    void 附页页脚与正文页脚纵向对齐() throws Exception {
+        byte[] base = service.render(ctxWithName("张三"));
+        int basePages = pageCount(base);
+
+        byte[] merged = service.appendImages(base, List.of(pngBytes(20, 30), pngBytes(40, 40)));
+
+        double bodyFooterY = footerY(base, "第 1 页");
+        double appendedFooterY = footerY(merged, "第 " + (basePages + 1) + " 页");
+        assertThat(Math.abs(appendedFooterY - bodyFooterY))
+            .as("附页页脚基线应与正文页脚在同一高度")
+            .isLessThan(3.0);
+    }
+
+    @Test
     void 追加JPEG目录页以DCTDecode透传() throws Exception {
         byte[] base = service.render(ctxWithName("张三"));
 
@@ -223,6 +237,33 @@ class DocPdfServiceTest {
     private static String extract(byte[] pdf) throws IOException {
         try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
             return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    /** 读出包含指定文本的行首字符纵坐标（基线）。 */
+    private static double footerY(byte[] pdf, String needle) throws IOException {
+        YProbe probe = new YProbe(needle);
+        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            probe.getText(doc);
+        }
+        assertThat(probe.y).as("未找到文本：" + needle).isNotNull();
+        return probe.y;
+    }
+
+    private static final class YProbe extends PDFTextStripper {
+        private final String needle;
+        private Double y;
+
+        YProbe(String needle) throws IOException {
+            this.needle = needle;
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> positions) throws IOException {
+            if (y == null && !positions.isEmpty() && text.contains(needle)) {
+                y = (double) positions.get(0).getYDirAdj();
+            }
+            super.writeString(text, positions);
         }
     }
 

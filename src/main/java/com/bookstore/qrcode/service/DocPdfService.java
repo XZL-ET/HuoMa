@@ -242,7 +242,8 @@ public class DocPdfService {
         content.setNonStrokingColor(85, 85, 85);
         content.beginText();
         content.setFont(font, fontSize);
-        content.newLineAtOffset((pageWidth - textWidth) / 2f, 30f);
+        // 22pt 与 HTML @page 底部页脚基线一致（正文 18mm 页边距下实测），保证翻页时页码在同一高度。
+        content.newLineAtOffset((pageWidth - textWidth) / 2f, 22f);
         content.showText(text);
         content.endText();
     }
